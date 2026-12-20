@@ -1,0 +1,41 @@
+# VizEmbedding
+
+An interactive 3D map of word embeddings, built with [three.js](https://threejs.org).
+278 words are placed by meaning using the `all-MiniLM-L6-v2` sentence-transformers model.
+
+## View it
+
+Open `embedding-map.html` in a browser. It needs internet access, because three.js loads from a CDN.
+
+- Drag to rotate, scroll to zoom, click a point to see its eight closest words
+- Search for a word, or click a category to isolate it
+- Switch between a t-SNE layout ("Neighborhoods") and a PCA layout ("Raw projection")
+
+## Change the words
+
+Edit `GROUPS` in `embed.py` (use `|` for a space inside a phrase), then:
+
+```
+pip install -r requirements.txt
+python embed.py
+python build.py
+```
+
+The first run downloads the model if it isn't already cached. The page has nine category
+colors and treats the last group as the ambiguous words, so adding or removing groups also
+means updating `template.html`.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `embed.py` | Embeds the words, computes the 3D layouts and nearest neighbors, writes `data.json` |
+| `template.html` | The three.js page, without data |
+| `build.py` | Inlines `data.json` into the template to produce `embedding-map.html` |
+| `embedding-map.html` | The built page (generated, don't edit directly) |
+
+## Reading the map
+
+Position comes from the model; color is a category assigned by hand. Each word has 384
+dimensions, so any 3D layout is approximate. t-SNE keeps about 61% of each word's true
+nearest neighbors and PCA about 27%. The similarity scores in the side panel use all 384.
