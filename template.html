@@ -67,13 +67,16 @@ const pos=new Float32Array(D.tsne.flat()),col=new Float32Array(N*3),size=new Flo
 D.group.forEach((g,i)=>new THREE.Color(COL[g]).convertLinearToSRGB().toArray(col,i*3));
 const geo=new THREE.BufferGeometry();
 for(const [n,a,k] of [['position',pos,3],['aCol',col,3],['aSize',size,1],['aAlpha',alpha,1]])geo.setAttribute(n,new THREE.BufferAttribute(a,k));
-const mat=new THREE.ShaderMaterial({transparent:true,uniforms:{h:{value:1}},
- vertexShader:`attribute vec3 aCol;attribute float aSize,aAlpha;uniform float h;varying vec3 c;varying float a;
- void main(){c=aCol;a=aAlpha;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(aSize*h/-m.z,5.,90.);}`,
+// Two passes over the same geometry: highlighted points write depth, dimmed points are drawn afterwards
+// without writing it, so a dimmed point in front can no longer punch a hole in a highlighted one behind.
+const hU={value:1},mkMat=dim=>new THREE.ShaderMaterial({transparent:true,depthWrite:!dim,uniforms:{h:hU,dim:{value:dim?1:0}},
+ vertexShader:`attribute vec3 aCol;attribute float aSize,aAlpha;uniform float h,dim;varying vec3 c;varying float a;
+ void main(){c=aCol;a=aAlpha;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(aSize*h/-m.z,5.,90.);
+ if((aAlpha<.5)!=(dim>.5))gl_Position=vec4(2.,2.,2.,1.);}`,
  fragmentShader:`varying vec3 c;varying float a;void main(){vec2 p=gl_PointCoord*2.-1.;float r=length(p);if(r>1.)discard;
  float lit=.72+.4*max(0.,dot(normalize(vec3(p.x,-p.y,sqrt(1.-r*r))),normalize(vec3(-.4,.6,.8))));
  gl_FragColor=vec4(c*lit,a*smoothstep(1.,.96,r));}`});
-const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
+for(const dim of[false,true]){const pts=new THREE.Points(geo,mkMat(dim));pts.frustumCulled=false;pts.renderOrder=dim?1:0;scene.add(pts)}
 const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(48),3));
 const lines=new THREE.LineSegments(lg,new THREE.LineBasicMaterial({color:'#bdbdbd',transparent:true,opacity:.6}));
 lines.frustumCulled=false;lines.visible=false;scene.add(lines);
@@ -139,7 +142,7 @@ const ease=t=>t<.5?4*t*t*t:1-(2-2*t)**3/2;
 function resize(){W=innerWidth;H=innerHeight;renderer.setSize(W,H);cam.aspect=W/H;
  const px=W>640?302:0;
  if(px)cam.setViewOffset(W,H,-px/2,0,W,H);else cam.setViewOffset(W,H,0,H*.2,W,H);
- mat.uniforms.h.value=H*renderer.getPixelRatio()/(2*Math.tan(Math.PI*25/180))}
+ hU.value=H*renderer.getPixelRatio()/(2*Math.tan(Math.PI*25/180))}
 addEventListener('resize',resize);resize();legend();style();
 renderer.setAnimationLoop(now=>{
  if(morph){const t=Math.min(1,(now-morph.t0)/1100),e=ease(Math.max(0,t));for(let i=0;i<N*3;i++)pos[i]=morph.from[i]+(morph.to[i]-morph.from[i])*e;geo.attributes.position.needsUpdate=true;if(t>=1)morph=null}
