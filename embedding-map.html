@@ -73,6 +73,9 @@ const MORPH_MS = 1100;
 const POINT_SIZE = 2;
 const POINT_SIZE_ACTIVE = 3.2;
 const DIM_ALPHA = 0.13;
+const MIN_POINT_PIXELS = 5; // drawn diameter limits, in device pixels (also used by the shader)
+const MAX_POINT_PIXELS = 90;
+const MIN_HIT_RADIUS = 5; // px; far-away points are drawn tiny but stay this easy to hit
 
 const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
 const PANEL_SPACE = 302; // px the panel takes on the left of a wide screen
@@ -160,7 +163,7 @@ void main() {
   a = aAlpha;
   vec4 m = modelViewMatrix * vec4(position, 1.);
   gl_Position = projectionMatrix * m;
-  gl_PointSize = clamp(aSize * h / -m.z, 5., 90.);
+  gl_PointSize = clamp(aSize * h / -m.z, ${MIN_POINT_PIXELS}., ${MAX_POINT_PIXELS}.);
   // Each pass draws only its own points; move the others outside the clip volume.
   if ((aAlpha < .5) != (dim > .5)) gl_Position = vec4(2., 2., 2., 1.);
 }`;
@@ -371,32 +374,59 @@ data.groups.forEach((name, g) => {
 
 // Per point: screen x, screen y, and distance from the camera (-1 when outside the view volume).
 const screen = new Float32Array(COUNT * 3);
+// Per point: depth along the camera's view axis, which is what sizes and depth-sorts the drawn discs.
+const viewDepth = new Float32Array(COUNT);
 const scratch = new THREE.Vector3();
 
 function projectPoints() {
   for (let i = 0; i < COUNT; i++) {
     scratch.fromArray(positions, i * 3);
     const distance = camera.position.distanceTo(scratch);
-    scratch.project(camera);
+    scratch.applyMatrix4(camera.matrixWorldInverse);
+    viewDepth[i] = -scratch.z;
+    scratch.applyMatrix4(camera.projectionMatrix);
     screen[i * 3] = (scratch.x + 1) * width / 2;
     screen[i * 3 + 1] = (1 - scratch.y) * height / 2;
     screen[i * 3 + 2] = scratch.z < 1 && scratch.z > -1 ? distance : -1;
   }
 }
 
-/** Index of the point nearest to (x, y) on screen within `radius` px, or -1. Dimmed points need a near-direct hit. */
-function pick(x, y, radius = 16) {
-  let best = -1;
-  let bestDistanceSq = radius * radius;
+/** Radius of point i as drawn, in CSS px. Mirrors gl_PointSize in the vertex shader. */
+function drawnRadius(i) {
+  const diameter = Math.min(MAX_POINT_PIXELS, Math.max(MIN_POINT_PIXELS, sizes[i] * pointScale.value / viewDepth[i]));
+  return diameter / renderer.getPixelRatio() / 2;
+}
+
+/**
+ * Index of the point the pointer at (x, y) is on, or -1.
+ * If the pointer is inside one or more drawn discs, the front-most wins, with highlighted points
+ * beating dimmed ones because they are what shows through. Otherwise the nearest highlighted
+ * point whose centre is within `slop` px wins, so a near miss still counts.
+ */
+function pick(x, y, slop = 16) {
+  let hit = -1;
+  let hitDepth = Infinity;
+  let hitHighlighted = false;
+  let near = -1;
+  let nearDistanceSq = slop * slop;
   for (let i = 0; i < COUNT; i++) {
     if (screen[i * 3 + 2] < 0) continue;
     const distanceSq = (screen[i * 3] - x) ** 2 + (screen[i * 3 + 1] - y) ** 2;
-    if (distanceSq < bestDistanceSq && (alphas[i] > 0.5 || distanceSq < 64)) {
-      bestDistanceSq = distanceSq;
-      best = i;
+    const highlighted = alphas[i] > 0.5;
+    const hitRadius = Math.max(MIN_HIT_RADIUS, drawnRadius(i));
+    if (distanceSq <= hitRadius * hitRadius) {
+      const better = highlighted === hitHighlighted ? viewDepth[i] < hitDepth : highlighted;
+      if (better) {
+        hit = i;
+        hitDepth = viewDepth[i];
+        hitHighlighted = highlighted;
+      }
+    } else if (highlighted && distanceSq < nearDistanceSq) {
+      near = i;
+      nearDistanceSq = distanceSq;
     }
   }
-  return best;
+  return hit >= 0 ? hit : near;
 }
 
 let pointerDownAt = null;
