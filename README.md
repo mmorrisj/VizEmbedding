@@ -69,6 +69,9 @@ npm test
 The Python tests use synthetic vectors, so they don't download the model. One of them fails if
 `embedding-map.html` is out of date; run `python build.py` to fix it.
 
+GitHub Actions runs both suites on every pull request and on pushes to `main`
+(`.github/workflows/ci.yml`).
+
 ## Reading the map
 
 Position comes from the model; color is a category assigned by hand. Each word has 384
