@@ -3,6 +3,7 @@
 // build.py inlines this file and data.json into template.html to make embedding-map.html.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MAX_POINT_PIXELS, MIN_POINT_PIXELS, pickPoint } from './picking.js';
 
 const data = EMBEDDING_DATA;
 const COUNT = data.words.length;
@@ -25,9 +26,6 @@ const MORPH_MS = 1100;
 const POINT_SIZE = 2;
 const POINT_SIZE_ACTIVE = 3.2;
 const DIM_ALPHA = 0.13;
-const MIN_POINT_PIXELS = 5; // drawn diameter limits, in device pixels (also used by the shader)
-const MAX_POINT_PIXELS = 90;
-const MIN_HIT_RADIUS = 5; // px; far-away points are drawn tiny but stay this easy to hit
 
 const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
 const PANEL_SPACE = 302; // px the panel takes on the left of a wide screen
@@ -343,43 +341,10 @@ function projectPoints() {
   }
 }
 
-/** Radius of point i as drawn, in CSS px. Mirrors gl_PointSize in the vertex shader. */
-function drawnRadius(i) {
-  const diameter = Math.min(MAX_POINT_PIXELS, Math.max(MIN_POINT_PIXELS, sizes[i] * pointScale.value / viewDepth[i]));
-  return diameter / renderer.getPixelRatio() / 2;
-}
-
-/**
- * Index of the point the pointer at (x, y) is on, or -1.
- * If the pointer is inside one or more drawn discs, the front-most wins, with highlighted points
- * beating dimmed ones because they are what shows through. Otherwise the nearest highlighted
- * point whose centre is within `slop` px wins, so a near miss still counts.
- */
-function pick(x, y, slop = 16) {
-  let hit = -1;
-  let hitDepth = Infinity;
-  let hitHighlighted = false;
-  let near = -1;
-  let nearDistanceSq = slop * slop;
-  for (let i = 0; i < COUNT; i++) {
-    if (screen[i * 3 + 2] < 0) continue;
-    const distanceSq = (screen[i * 3] - x) ** 2 + (screen[i * 3 + 1] - y) ** 2;
-    const highlighted = alphas[i] > 0.5;
-    const hitRadius = Math.max(MIN_HIT_RADIUS, drawnRadius(i));
-    if (distanceSq <= hitRadius * hitRadius) {
-      const better = highlighted === hitHighlighted ? viewDepth[i] < hitDepth : highlighted;
-      if (better) {
-        hit = i;
-        hitDepth = viewDepth[i];
-        hitHighlighted = highlighted;
-      }
-    } else if (highlighted && distanceSq < nearDistanceSq) {
-      near = i;
-      nearDistanceSq = distanceSq;
-    }
-  }
-  return hit >= 0 ? hit : near;
-}
+// What pickPoint needs to know about the points as drawn. The arrays are shared, not copied;
+// resize() keeps the two numbers current.
+const pickView = { screen, viewDepth, sizes, alphas, pointScale: 1, pixelRatio: 1 };
+const pick = (x, y, slop) => pickPoint(pickView, x, y, slop);
 
 let pointerDownAt = null;
 canvas.addEventListener('pointermove', (event) => {
@@ -511,6 +476,8 @@ function resize() {
   if (width > NARROW_SCREEN) camera.setViewOffset(width, height, -PANEL_SPACE / 2, 0, width, height);
   else camera.setViewOffset(width, height, 0, height * 0.2, width, height);
   pointScale.value = height * renderer.getPixelRatio() / (2 * HALF_FOV_TAN);
+  pickView.pointScale = pointScale.value;
+  pickView.pixelRatio = renderer.getPixelRatio();
   needsFrame = true;
 }
 addEventListener('resize', resize);

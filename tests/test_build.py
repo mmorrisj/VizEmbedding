@@ -30,3 +30,34 @@ def test_render_rejects_templates_without_exactly_one_of_each_placeholder(templa
 def test_render_rejects_app_code_that_would_close_the_script_element():
     with pytest.raises(ValueError):
         build.render(TEMPLATE, 'x = "</script>"', "{}")
+
+
+def test_bundle_inlines_local_modules_and_keeps_package_imports(tmp_path):
+    (tmp_path / "app.js").write_text(
+        "import * as THREE from 'three';\nimport { A, twice } from './lib.js';\nrun(twice(A));\n", encoding="utf-8")
+    (tmp_path / "lib.js").write_text(
+        "export const A = 2;\nconst hidden = 1;\nexport function twice(x) {\n  return x * 2;\n}\n", encoding="utf-8")
+    bundled = build.bundle(tmp_path / "app.js")
+    assert "import * as THREE from 'three';" in bundled
+    assert "./lib.js'" not in bundled and "export" not in bundled.replace("exported", "")
+    assert "const A = 2;\nconst hidden = 1;\nfunction twice(x) {" in bundled
+    assert bundled.index("function twice") < bundled.index("run(twice(A));")
+
+
+@pytest.mark.parametrize("app, lib", [
+    ("import { a } from './lib.js';\n", "import { b } from './other.js';\nexport const a = 1;\n"),  # nested import
+    ("import { a } from './lib.js';\n", "export default 1;\n"),  # unsupported export form
+    ("import { a } from './lib.js';\n", "const a = 1;\nexport { a };\n"),  # unsupported export form
+    ("import lib from './lib.js';\n", "export const a = 1;\n"),  # default import is not inlined
+    ("import * as lib from './lib.js';\n", "export const a = 1;\n"),  # namespace import is not inlined
+])
+def test_bundle_rejects_what_it_cannot_inline(tmp_path, app, lib):
+    (tmp_path / "app.js").write_text(app, encoding="utf-8")
+    (tmp_path / "lib.js").write_text(lib, encoding="utf-8")
+    with pytest.raises(ValueError):
+        build.bundle(tmp_path / "app.js")
+
+
+def test_committed_page_is_up_to_date():
+    committed = (build.ROOT / "embedding-map.html").read_text(encoding="utf-8")
+    assert committed == build.build(), "embedding-map.html is stale: run `python build.py`"

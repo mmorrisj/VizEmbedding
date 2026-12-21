@@ -45,19 +45,29 @@ The first run downloads the model if it isn't already cached.
 | `words.json` | The words to map, grouped by category |
 | `embed.py` | Embeds the words, computes the 3D layouts and nearest neighbors, writes `data.json` |
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
-| `app.js` | The three.js code: scene, picking, labels and the side panel |
-| `build.py` | Inlines `app.js` and `data.json` into the template to produce `embedding-map.html` |
+| `app.js` | The three.js code: scene, labels and the side panel |
+| `picking.js` | Works out which point is under the pointer; pure functions, imported by `app.js` |
+| `build.py` | Inlines `app.js`, its local modules and `data.json` into the template to produce `embedding-map.html` |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
-| `tests/` | Unit tests for `embed.py` and `build.py` |
+| `tests/` | Unit tests for `embed.py` and `build.py` (pytest) and `picking.js` (Node) |
 
 ## Tests
+
+Python (`embed.py` and `build.py`):
 
 ```
 pip install -r requirements-dev.txt
 pytest
 ```
 
-The tests use synthetic vectors, so they don't download the model.
+JavaScript (`picking.js`), with Node 18 or newer and nothing to install:
+
+```
+npm test
+```
+
+The Python tests use synthetic vectors, so they don't download the model. One of them fails if
+`embedding-map.html` is out of date; run `python build.py` to fix it.
 
 ## Reading the map
 
