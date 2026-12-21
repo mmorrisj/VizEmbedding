@@ -19,22 +19,32 @@ def write(tmp_path, obj):
 
 
 def test_load_groups_flattens_in_order(tmp_path):
-    words, group, names = embed.load_groups(write(tmp_path, {"A": ["x", "black hole"], "B": ["y"]}))
+    words, group, groups = embed.load_groups(write(tmp_path, {"A": ["x", "black hole"], "B": ["y"]}))
     assert words == ["x", "black hole", "y"]
     assert group == [0, 0, 1]
-    assert names == ["A", "B"]
+    assert groups == [embed.Group("A"), embed.Group("B")]
 
 
-@pytest.mark.parametrize("bad", [{}, [], {"A": "x y"}, {"A": [""]}, {"A": ["x"], "B": ["x"]}])
+def test_load_groups_reads_color_and_mixed(tmp_path):
+    spec = {"A": {"words": ["x"], "color": "#1A2b3c"}, "B": {"words": ["y"], "mixed": True}}
+    _, _, groups = embed.load_groups(write(tmp_path, spec))
+    assert groups == [embed.Group("A", color="#1A2b3c"), embed.Group("B", mixed=True)]
+
+
+@pytest.mark.parametrize("bad", [
+    {}, [], {"A": "x y"}, {"A": [""]}, {"A": []}, {"A": ["x"], "B": ["x"]},
+    {"A": {"words": ["x"], "color": "red"}}, {"A": {"words": ["x"], "mixed": "yes"}},
+    {"A": {"words": ["x"], "colour": "#000000"}}, {"A": {"color": "#000000"}},
+])
 def test_load_groups_rejects_bad_input(tmp_path, bad):
     with pytest.raises(ValueError):
         embed.load_groups(write(tmp_path, bad))
 
 
 def test_repo_words_file_is_valid():
-    words, group, names = embed.load_groups("words.json")
+    words, group, groups = embed.load_groups("words.json")
     assert len(words) == len(group) > 0
-    assert max(group) == len(names) - 1
+    assert max(group) == len(groups) - 1
 
 
 def test_nearest_neighbors_excludes_self_and_sorts_by_similarity():
@@ -72,7 +82,8 @@ def test_build_payload_shape_matches_what_the_page_reads():
     idx, sim = embed.nearest_neighbors(E, k)
     pca, _ = embed.layout_pca(E)
     payload = embed.build_payload(model="org/some-model", words=[f"w{i}" for i in range(n)],
-                                  group=[i % 2 for i in range(n)], group_names=["a", "b"],
+                                  group=[i % 2 for i in range(n)],
+                                  groups=[embed.Group("a", color="#112233"), embed.Group("b", mixed=True)],
                                   E=E, tsne=pca, pca=pca, nn_idx=idx, nn_sim=sim)
     json.dumps(payload)  # must be serialisable
     assert payload["model"] == "some-model" and payload["dims"] == 16
@@ -80,3 +91,6 @@ def test_build_payload_shape_matches_what_the_page_reads():
     assert all(len(p) == 3 for p in payload["tsne"])
     assert all(len(row) == k and isinstance(row[0][0], int) for row in payload["nn"])
     assert set(payload["kept"]) == {"tsne", "pca"}
+    assert payload["groups"] == ["a", "b"]
+    assert payload["colors"] == ["#112233", None]
+    assert payload["mixed"] == [False, True]

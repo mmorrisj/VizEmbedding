@@ -49,7 +49,10 @@ details h3{font-size:12px;margin:10px 0 2px}details button{padding:1px 5px;font-
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const $=s=>document.querySelector(s), N=D.words.length;
-const COL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263','#c9c9c9'];
+// Group colours come from the data when given; otherwise from this palette, then generated hues.
+// Mixed groups (members share no meaning) are grey and get no cluster label.
+const BASE=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'],MIXED=D.mixed??D.groups.map(()=>false);
+let ci=0;const COL=D.groups.map((_,g)=>D.colors?.[g]??(MIXED[g]?'#c9c9c9':(c=>BASE[c]??`hsl(${Math.round(c*137.508+20)%360},62%,58%)`)(ci++)));
 const NOTE={tsne:`Arranged by t-SNE so close words stay close. Keeps ${Math.round(D.kept.tsne*100)}% of each word's true nearest neighbors. Distances between far-apart clusters mean little.`,
  pca:`A direct projection (PCA): ${D.dims} dimensions cast onto 3. Keeps ${Math.round(D.kept.pca*100)}% of true nearest neighbors, so it looks messier.`};
 $('#sub').textContent=`${N} words placed by meaning. Position comes from an AI model; color is a category assigned by hand.`;
@@ -134,7 +137,7 @@ function labels(){const used=[];let n=0;const pr=$('#panel').getBoundingClientRe
  const word=(i,c,f)=>{if(scr[i*3+2]>0)put(D.words[i],c,scr[i*3]+5+Math.min(45,Math.max(2.5,size[i]*H/(4*Math.tan(Math.PI*25/180))/scr[i*3+2])),scr[i*3+1],f)};
  if(hover>=0)word(hover,'s',true);if(sel>=0&&sel!==hover)word(sel,'s',true);
  if(sel>=0)D.nn[sel].forEach(([j])=>j!==hover&&word(j,'w'));
- else{if(focus<0)for(let g=0;g<8;g++){const c=cent[layout][g],[x,y,ok]=project(c);if(ok&&!morph)put(D.groups[g],'g',x-D.groups[g].length*4.5,y)}
+ else{if(focus<0)for(let g=0;g<D.groups.length;g++){if(MIXED[g])continue;const c=cent[layout][g],[x,y,ok]=project(c);if(ok&&!morph)put(D.groups[g],'g',x-D.groups[g].length*4.5,y)}
   [...Array(N).keys()].filter(i=>scr[i*3+2]>0&&alpha[i]>.5&&i!==hover).sort((a,b)=>scr[a*3+2]-scr[b*3+2]).slice(0,focus<0?70:60).forEach(i=>word(i,'w'))}
  for(;n<pool.length;n++)pool[n].style.display='none'}
 const cent={};for(const l of['tsne','pca'])cent[l]=D.groups.map((_,g)=>{const a=D[l].filter((_,i)=>D.group[i]===g),m=k=>a.map(p=>p[k]).sort((x,y)=>x-y)[a.length>>1];return new THREE.Vector3(m(0),m(1),m(2))});

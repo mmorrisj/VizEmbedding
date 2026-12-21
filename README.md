@@ -13,7 +13,19 @@ Open `embedding-map.html` in a browser. It needs internet access, because three.
 
 ## Change the words
 
-Edit `words.json`, which maps each category name to a list of words or phrases, then:
+Edit `words.json`, which maps each category name to a list of words or phrases. You can add,
+remove or rename categories freely; the page takes its legend, colors and labels from the data.
+A category can also be an object with optional settings:
+
+```json
+"Double meanings": {"words": ["bat", "crane"], "mixed": true, "color": "#c9c9c9"}
+```
+
+- `color` sets the category's color (`#rrggbb`). Without it the page picks one.
+- `mixed` marks a category whose words don't share a meaning. It is drawn grey and gets no
+  cluster label.
+
+Then:
 
 ```
 pip install -r requirements.txt
@@ -24,9 +36,7 @@ python build.py
 `embed.py` also takes `--words`, `--out`, `--model` and `--k` (neighbors stored per word); run
 `python embed.py --help` for details.
 
-The first run downloads the model if it isn't already cached. The page has nine category
-colors and treats the last group as the ambiguous words, so adding or removing groups also
-means updating `template.html`.
+The first run downloads the model if it isn't already cached.
 
 ## Files
 
