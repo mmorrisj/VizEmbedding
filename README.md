@@ -44,10 +44,11 @@ The first run downloads the model if it isn't already cached.
 |---|---|
 | `words.json` | The words to map, grouped by category |
 | `embed.py` | Embeds the words, computes the 3D layouts and nearest neighbors, writes `data.json` |
-| `template.html` | The three.js page, without data |
-| `build.py` | Inlines `data.json` into the template to produce `embedding-map.html` |
+| `template.html` | The page's HTML and CSS, with placeholders for the script and data |
+| `app.js` | The three.js code: scene, picking, labels and the side panel |
+| `build.py` | Inlines `app.js` and `data.json` into the template to produce `embedding-map.html` |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
-| `tests/` | Unit tests for `embed.py` |
+| `tests/` | Unit tests for `embed.py` and `build.py` |
 
 ## Tests
 
