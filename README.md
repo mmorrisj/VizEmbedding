@@ -13,13 +13,16 @@ Open `embedding-map.html` in a browser. It needs internet access, because three.
 
 ## Change the words
 
-Edit `GROUPS` in `embed.py` (use `|` for a space inside a phrase), then:
+Edit `words.json`, which maps each category name to a list of words or phrases, then:
 
 ```
 pip install -r requirements.txt
 python embed.py
 python build.py
 ```
+
+`embed.py` also takes `--words`, `--out`, `--model` and `--k` (neighbors stored per word); run
+`python embed.py --help` for details.
 
 The first run downloads the model if it isn't already cached. The page has nine category
 colors and treats the last group as the ambiguous words, so adding or removing groups also
@@ -29,10 +32,21 @@ means updating `template.html`.
 
 | File | Purpose |
 |---|---|
+| `words.json` | The words to map, grouped by category |
 | `embed.py` | Embeds the words, computes the 3D layouts and nearest neighbors, writes `data.json` |
 | `template.html` | The three.js page, without data |
 | `build.py` | Inlines `data.json` into the template to produce `embedding-map.html` |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
+| `tests/` | Unit tests for `embed.py` |
+
+## Tests
+
+```
+pip install -r requirements-dev.txt
+pytest
+```
+
+The tests use synthetic vectors, so they don't download the model.
 
 ## Reading the map
 
