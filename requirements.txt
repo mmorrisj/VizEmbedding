@@ -1,3 +1,4 @@
-numpy
-scikit-learn>=1.2
-sentence-transformers
+# numpy and scikit-learn are pinned exactly: the t-SNE layout can change between versions.
+numpy==2.5.5
+scikit-learn==1.10.0
+sentence-transformers>=2.2,<7
