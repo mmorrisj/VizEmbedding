@@ -75,5 +75,5 @@ GitHub Actions runs both suites on every pull request and on pushes to `main`
 ## Reading the map
 
 Position comes from the model; color is a category assigned by hand. Each word has 384
-dimensions, so any 3D layout is approximate. t-SNE keeps about 61% of each word's true
+dimensions, so any 3D layout is approximate. t-SNE keeps about 60% of each word's true
 nearest neighbors and PCA about 27%. The similarity scores in the side panel use all 384.
