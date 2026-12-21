@@ -1,11 +1,32 @@
-"""Inline app.js (with its local modules) and data.json into template.html -> embedding-map.html"""
+"""Build the page from template.html, app.js (with its local modules) and data.json.
+
+python build.py           one self-contained file, embedding-map.html, with the data inlined;
+                          opens straight from disk
+python build.py --split   a folder (dist/ by default) holding index.html plus the data as binary
+                          files; much smaller and faster for large maps, but must be served over HTTP
+"""
 from __future__ import annotations
 
+import argparse
+import json
 import re
+import struct
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 # A whole-line named import of a sibling file, e.g.  import { a, b } from './picking.js';
+# Keep in step with dataset.js, which reads these files.
+MANIFEST_VERSION = 1
+SIMILARITY_SCALE = 1000  # similarities are stored as 16-bit integers, in thousandths
+DATA_DIR = "data"
+DATA_FILES = {
+    "words": "words.json",
+    "group": "group.u16.bin",
+    "tsne": "tsne.f32.bin",
+    "pca": "pca.f32.bin",
+    "neighborIndex": "nn_index.u32.bin",
+    "neighborSimilarity": "nn_sim.i16.bin",
+}
 LOCAL_IMPORT = re.compile(r"^import \{[^}]*\} from '\./([\w.-]+\.js)';[ \t]*\n", re.M)
 
 
@@ -15,6 +36,7 @@ def bundle(entry: Path) -> str:
     The built page is one file that opens straight from disk, where a browser will not load
     sibling modules, so local modules are pasted in with their `export` keywords removed.
     This is deliberately minimal: a local module may only use `export const|function|class`
+    (or `export async function`)
     and may not import anything itself. Imports of packages (three.js) are left alone.
     """
 
@@ -23,7 +45,7 @@ def bundle(entry: Path) -> str:
         source = (entry.parent / name).read_text(encoding="utf-8")
         if re.search(r"^import\b", source, re.M):
             raise ValueError(f"{name}: local modules may not import other modules")
-        if re.search(r"^export\s+(?!(const|function|class)\b)", source, re.M):
+        if re.search(r"^export\s+(?!(const|function|class|async\s+function)\b)", source, re.M):
             raise ValueError(f"{name}: only `export const`, `export function` and `export class` are supported")
         body = re.sub(r"^export\s+", "", source, flags=re.M).strip()
         return f"// ---- inlined from {name}\n{body}\n// ---- end of {name}\n"
@@ -47,14 +69,76 @@ def render(template: str, app: str, data: str) -> str:
     return re.sub(r"/\*(APP|DATA)\*/", lambda m: parts[m.group(1)], template)
 
 
+def _pack(code: str, values: list) -> bytes:
+    """Pack numbers as little-endian binary; code is a struct format character."""
+    return struct.pack(f"<{len(values)}{code}", *values)
+
+
+def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
+    """Turn the contents of data.json into (manifest, {file name: bytes}) for the split build."""
+    count = len(data["words"])
+    neighbor_count = len(data["nn"][0]) if count else 0
+    for key in ("group", "tsne", "pca", "nn"):
+        if len(data[key]) != count:
+            raise ValueError(f"data.json: {key} has {len(data[key])} entries, expected {count}")
+    if any(len(row) != neighbor_count for row in data["nn"]):
+        raise ValueError("data.json: every word must have the same number of neighbours")
+    groups = data["groups"]
+    manifest = {
+        "version": MANIFEST_VERSION,
+        "byteOrder": "little-endian",
+        "count": count,
+        "neighborCount": neighbor_count,
+        "model": data["model"],
+        "dims": data["dims"],
+        "groups": groups,
+        "colors": data.get("colors") or [None] * len(groups),
+        "mixed": data.get("mixed") or [False] * len(groups),
+        "kept": data["kept"],
+        "files": DATA_FILES,
+    }
+    flat = lambda rows: [value for row in rows for value in row]
+    files = {
+        "manifest.json": json.dumps(manifest, separators=(",", ":")).encode("utf-8"),
+        DATA_FILES["words"]: json.dumps(data["words"], ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        DATA_FILES["group"]: _pack("H", data["group"]),
+        DATA_FILES["tsne"]: _pack("f", flat(data["tsne"])),
+        DATA_FILES["pca"]: _pack("f", flat(data["pca"])),
+        DATA_FILES["neighborIndex"]: _pack("I", [j for row in data["nn"] for j, _ in row]),
+        DATA_FILES["neighborSimilarity"]: _pack("h", [round(s * SIMILARITY_SCALE) for row in data["nn"] for _, s in row]),
+    }
+    return manifest, files
+
+
 def build(root: Path = ROOT) -> str:
-    """Return the full page for the sources in `root`."""
+    """Return the self-contained page for the sources in `root`."""
     read = lambda name: (root / name).read_text(encoding="utf-8")
     return render(read("template.html"), bundle(root / "app.js"), read("data.json"))
 
 
-def main() -> None:
-    (ROOT / "embedding-map.html").write_text(build(), encoding="utf-8")
+def build_split(out: Path, root: Path = ROOT) -> None:
+    """Write index.html and a data/ folder of binary files into `out`."""
+    read = lambda name: (root / name).read_text(encoding="utf-8")
+    _, files = split_data(json.loads(read("data.json")))
+    pointer = json.dumps({"manifest": f"{DATA_DIR}/manifest.json"})
+    (out / DATA_DIR).mkdir(parents=True, exist_ok=True)
+    (out / "index.html").write_text(render(read("template.html"), bundle(root / "app.js"), pointer), encoding="utf-8")
+    for name, content in files.items():
+        (out / DATA_DIR / name).write_bytes(content)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Build the embedding map page.")
+    parser.add_argument("--split", action="store_true",
+                        help="write index.html plus binary data files instead of one self-contained file")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="output folder for --split (default: dist), or output file otherwise "
+                             "(default: embedding-map.html)")
+    args = parser.parse_args(argv)
+    if args.split:
+        build_split(args.out or ROOT / "dist")
+    else:
+        (args.out or ROOT / "embedding-map.html").write_text(build(), encoding="utf-8")
 
 
 if __name__ == "__main__":
