@@ -58,6 +58,19 @@ python -m http.server --directory dist
 Then open http://localhost:8000. Any static host works the same way. Both builds show exactly the
 same map. `--out` changes where either build is written.
 
+## Hosting on GitHub Pages
+
+The CI workflow builds the split site on every push to `main` and, once tests pass, deploys it to
+GitHub Pages. To turn that on, go to the repository's **Settings → Pages** and set **Source** to
+**GitHub Actions**. Until then the deploy step is skipped with a notice. After enabling it, push to
+`main` or run the CI workflow by hand from the **Actions** tab.
+
+Two things to know first:
+
+- A Pages site is public: anyone with the URL can see the page and its data, even when the
+  repository is private.
+- Pages on a private repository needs a paid GitHub plan.
+
 ## Files
 
 | File | Purpose |
@@ -92,7 +105,7 @@ The Python tests use synthetic vectors, so they don't download the model. One of
 `embedding-map.html` is out of date; run `python build.py` to fix it.
 
 GitHub Actions runs both suites on every pull request and on pushes to `main`
-(`.github/workflows/ci.yml`).
+(`.github/workflows/ci.yml`), and builds the split site.
 
 ## Reading the map
 
