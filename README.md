@@ -38,6 +38,26 @@ python build.py
 
 The first run downloads the model if it isn't already cached.
 
+## Larger maps: the split build
+
+`python build.py` inlines all the data into one HTML file, which is convenient but grows quickly:
+a 50,000-word map is an 8 MB page. For larger maps, build a folder instead:
+
+```
+python build.py --split
+```
+
+This writes `dist/index.html` (about 32 KB) and `dist/data/`, which holds the same data as compact
+binary files. The same 50,000-word map is about 4 MB in total and loads faster. Browsers will not
+load those files from disk, so serve the folder over HTTP:
+
+```
+python -m http.server --directory dist
+```
+
+Then open http://localhost:8000. Any static host works the same way. Both builds show exactly the
+same map. `--out` changes where either build is written.
+
 ## Files
 
 | File | Purpose |
@@ -46,10 +66,11 @@ The first run downloads the model if it isn't already cached.
 | `embed.py` | Embeds the words, computes the 3D layouts and nearest neighbors, writes `data.json` |
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
 | `app.js` | The three.js code: scene, labels and the side panel |
+| `dataset.js` | Loads the data, inlined or from the split build's binary files, into typed arrays |
 | `picking.js` | Works out which point is under the pointer; pure functions, imported by `app.js` |
-| `build.py` | Inlines `app.js`, its local modules and `data.json` into the template to produce `embedding-map.html` |
+| `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
-| `tests/` | Unit tests for `embed.py` and `build.py` (pytest) and `picking.js` (Node) |
+| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js` and `dataset.js` (Node) |
 
 ## Tests
 
@@ -60,7 +81,8 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-JavaScript (`picking.js`), with Node 18 or newer and nothing to install:
+JavaScript (`picking.js` and `dataset.js`), with Node 18 or newer and nothing to install. One test
+runs `build.py`, so `python3` must be on the path:
 
 ```
 npm test

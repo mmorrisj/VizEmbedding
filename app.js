@@ -1,14 +1,29 @@
 /* global EMBEDDING_DATA */
 // Interactive 3D map of word embeddings.
-// build.py inlines this file and data.json into template.html to make embedding-map.html.
+// build.py inlines this file into template.html. The data is either inlined with it as JSON
+// (embedding-map.html) or fetched as binary files from beside the page (build.py --split).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
 import { MAX_POINT_PIXELS, MIN_POINT_PIXELS, pickPoint } from './picking.js';
 
-const data = EMBEDDING_DATA;
-const COUNT = data.words.length;
-const NEIGHBOR_COUNT = data.nn[0].length;
 const $ = (selector) => document.querySelector(selector);
+
+async function loadData() {
+  if (!EMBEDDING_DATA.manifest) return datasetFromJson(EMBEDDING_DATA);
+  $('#sub').textContent = 'Loading the map…';
+  try {
+    return await fetchDataset(EMBEDDING_DATA.manifest);
+  } catch (error) {
+    $('#sub').textContent = `The map's data could not be loaded. ${error.message}`;
+    throw error;
+  }
+}
+const data = await loadData();
+const COUNT = data.count;
+const NEIGHBOR_COUNT = data.neighborCount;
+/** Indices of word i's nearest neighbours, nearest first. A view, not a copy. */
+const neighborsOf = (i) => data.neighborIndex.subarray(i * NEIGHBOR_COUNT, (i + 1) * NEIGHBOR_COUNT);
 
 // ---------------------------------------------------------------- constants
 
@@ -39,10 +54,10 @@ const LAYOUT_NOTES = {
 
 // Group colours come from the data when given; otherwise from the palette, then generated hues.
 // Mixed groups (members share no meaning) are grey and get no cluster label.
-const mixed = data.mixed ?? data.groups.map(() => false);
+const mixed = data.mixed;
 let paletteIndex = 0;
 const groupColors = data.groups.map((_, g) => {
-  if (data.colors?.[g]) return data.colors[g];
+  if (data.colors[g]) return data.colors[g];
   if (mixed[g]) return MIXED_COLOR;
   const c = paletteIndex++;
   return PALETTE[c] ?? `hsl(${Math.round(c * 137.508 + 20) % 360},62%,58%)`;
@@ -89,7 +104,7 @@ controls.addEventListener('change', () => {
 
 // ------------------------------------------------------------------- points
 
-const positions = new Float32Array(data.tsne.flat());
+const positions = data.layouts.tsne.slice(); // a copy: it is animated when the layout changes
 const colors = new Float32Array(COUNT * 3);
 const sizes = new Float32Array(COUNT);
 const alphas = new Float32Array(COUNT).fill(1);
@@ -161,7 +176,7 @@ scene.add(neighborLines);
 
 function updateNeighborLines() {
   const attribute = lineGeometry.attributes.position;
-  data.nn[selected].forEach(([j], k) => {
+  neighborsOf(selected).forEach((j, k) => {
     attribute.array.set(positions.subarray(selected * 3, selected * 3 + 3), k * 6);
     attribute.array.set(positions.subarray(j * 3, j * 3 + 3), k * 6 + 3);
   });
@@ -170,7 +185,7 @@ function updateNeighborLines() {
 
 /** Recompute each point's size and opacity from the current selection, hover and focus. */
 function updatePointStyles() {
-  const highlighted = selected < 0 ? null : new Set([selected, ...data.nn[selected].map(([j]) => j)]);
+  const highlighted = selected < 0 ? null : new Set([selected, ...neighborsOf(selected)]);
   for (let i = 0; i < COUNT; i++) {
     const on = highlighted ? highlighted.has(i) : focusGroup < 0 || data.group[i] === focusGroup;
     alphas[i] = on ? 1 : DIM_ALPHA;
@@ -186,7 +201,7 @@ function updatePointStyles() {
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (2 - 2 * t) ** 3 / 2);
 
 function flyTo(wordIndex) {
-  const target = new THREE.Vector3().fromArray(data[layout][wordIndex]);
+  const target = new THREE.Vector3().fromArray(data.layouts[layout], wordIndex * 3);
   const offset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(FLY_DISTANCE);
   flight = {
     start: performance.now(),
@@ -262,7 +277,8 @@ function select(wordIndex) {
     element('div', { className: 'top' }, [element('h2', { textContent: data.words[wordIndex] }), clear]),
     element('p', { className: 'note', textContent: `Closest in meaning, measured in all ${data.dims} dimensions` }),
   );
-  for (const [j, similarity] of data.nn[wordIndex]) {
+  neighborsOf(wordIndex).forEach((j, k) => {
+    const similarity = data.neighborSimilarity[wordIndex * NEIGHBOR_COUNT + k] / SIMILARITY_SCALE;
     const fill = element('i');
     fill.style.width = `${Math.max(0, similarity * 100)}%`;
     const row = element('button', { className: 'nb' }, [
@@ -272,7 +288,7 @@ function select(wordIndex) {
     ]);
     row.onclick = () => select(j);
     panel.append(row);
-  }
+  });
   flyTo(wordIndex);
   panel.scrollIntoView({ block: 'nearest' });
 }
@@ -280,7 +296,7 @@ function select(wordIndex) {
 function setLayout(next) {
   if (next === layout) return;
   layout = next;
-  morph = { start: performance.now(), from: positions.slice(), to: data[next].flat() };
+  morph = { start: performance.now(), from: positions.slice(), to: data.layouts[next] };
   document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === next));
   $('#lnote').textContent = LAYOUT_NOTES[next];
   if (selected >= 0) flyTo(selected);
@@ -423,12 +439,13 @@ function placeWordLabel(i, kind, force = false) {
 /** The median position of each group's words, per layout: where its name is drawn. */
 function groupCentroids(coordinates) {
   return data.groups.map((_, g) => {
-    const members = coordinates.filter((_, i) => data.group[i] === g);
-    const median = (axis) => members.map((p) => p[axis]).sort((a, b) => a - b)[members.length >> 1];
+    const members = [];
+    for (let i = 0; i < COUNT; i++) if (data.group[i] === g) members.push(i);
+    const median = (axis) => members.map((i) => coordinates[i * 3 + axis]).sort((a, b) => a - b)[members.length >> 1];
     return new THREE.Vector3(median(0), median(1), median(2));
   });
 }
-const centroids = { tsne: groupCentroids(data.tsne), pca: groupCentroids(data.pca) };
+const centroids = { tsne: groupCentroids(data.layouts.tsne), pca: groupCentroids(data.layouts.pca) };
 
 function placeGroupLabels() {
   if (morph) return; // centroids are only valid once the points have settled
@@ -457,7 +474,7 @@ function updateLabels() {
   if (hovered >= 0) placeWordLabel(hovered, 's', true);
   if (selected >= 0 && selected !== hovered) placeWordLabel(selected, 's', true);
   if (selected >= 0) {
-    for (const [j] of data.nn[selected]) if (j !== hovered) placeWordLabel(j, 'w');
+    for (const j of neighborsOf(selected)) if (j !== hovered) placeWordLabel(j, 'w');
   } else {
     if (focusGroup < 0) placeGroupLabels();
     placeNearestWordLabels();
