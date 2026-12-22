@@ -5,7 +5,8 @@ An interactive 3D map of word embeddings, built with [three.js](https://threejs.
 
 ## View it
 
-Open `embedding-map.html` in a browser. It needs internet access, because three.js loads from a CDN.
+See it live at <https://mmorrisj.github.io/VizEmbedding/>, or open `embedding-map.html` in a browser.
+It needs internet access, because three.js loads from a CDN.
 
 - Drag to rotate, scroll to zoom, click a point to see its eight closest words
 - Search for a word, or click a category to isolate it
