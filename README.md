@@ -34,7 +34,7 @@ python embed.py
 python build.py
 ```
 
-`embed.py` also takes `--words`, `--out`, `--model` and `--k` (neighbors stored per word); run
+`embed.py` also takes `--words`, `--out`, `--model`, `--layout` and `--k` (neighbors stored per word); run
 `python embed.py --help` for details.
 
 The first run downloads the model if it isn't already cached.
@@ -59,9 +59,23 @@ App crashes on login,Bugs
 ```
 
 Rows are scaled to unit length, because similarity is measured as the cosine. This overwrites
-`data.json`; use `--out` to write elsewhere. Memory grows with the square of the number of items,
-so this suits thousands of items, not hundreds of thousands: 5,000 took about 1.5 minutes and
-1.2 GB on a 4-core machine.
+`data.json`; use `--out` to write elsewhere.
+
+### Large datasets
+
+Up to 5,000 items, the "Neighborhoods" view uses t-SNE. Above that it uses UMAP, which is much
+faster. Choose one yourself with `--layout tsne` or `--layout umap`. Nearest neighbors are always
+exact. On a 4-core machine with 384-dimension embeddings:
+
+| Items | Layout | Time | Peak memory |
+|---|---|---|---|
+| 5,000 | t-SNE | about 1.5 minutes | |
+| 5,000 | UMAP | a few seconds | 0.4 GB |
+| 50,000 | UMAP | about 30 seconds | 0.8 GB |
+
+The first UMAP run takes about 20 seconds longer while it compiles. The more items there are, the
+fewer of each item's true neighbors a 3D layout can keep; the page shows the percentage. The side
+panel's neighbors and scores are exact at any size. For large maps, use the split build below.
 
 ## Change the page's wording
 

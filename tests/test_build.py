@@ -85,6 +85,8 @@ def test_split_data_packs_little_endian_arrays():
     manifest, files = build.split_data(SMALL_DATA)
     assert (manifest["version"], manifest["count"], manifest["neighborCount"]) == (1, 3, 2)
     assert manifest["colors"] == [None, None] and manifest["mixed"] == [False, False]
+    assert manifest["method"] == "tsne"
+    assert build.split_data({**SMALL_DATA, "method": "umap"})[0]["method"] == "umap"
     assert json.loads(files["manifest.json"]) == manifest
     assert set(files) == {"manifest.json", *manifest["files"].values()}
     names = manifest["files"]
