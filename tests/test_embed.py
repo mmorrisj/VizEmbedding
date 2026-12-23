@@ -94,3 +94,82 @@ def test_build_payload_shape_matches_what_the_page_reads():
     assert payload["groups"] == ["a", "b"]
     assert payload["colors"] == ["#112233", None]
     assert payload["mixed"] == [False, True]
+
+
+def write_csv(tmp_path, text, encoding="utf-8"):
+    p = tmp_path / "labels.csv"
+    p.write_text(text, encoding=encoding)
+    return p
+
+
+def write_npy(tmp_path, array):
+    p = tmp_path / "vectors.npy"
+    np.save(p, array)
+    return p
+
+
+def test_load_labels_numbers_groups_by_first_appearance(tmp_path):
+    p = write_csv(tmp_path, 'label,group\n"a, quoted",B\nx,A\nx,B\ny,\n', encoding="utf-8-sig")
+    labels, group, groups = embed.load_labels(p)
+    assert labels == ["a, quoted", "x", "x", "y"]
+    assert group == [0, 1, 0, 2]
+    assert groups == [embed.Group("B"), embed.Group("A"), embed.Group("Ungrouped", mixed=True)]
+
+
+def test_load_labels_group_column_is_optional(tmp_path):
+    labels, group, groups = embed.load_labels(write_csv(tmp_path, "id,label\n1,x\n2,y\n"))
+    assert (labels, group, groups) == (["x", "y"], [0, 0], [embed.Group("Ungrouped", mixed=True)])
+
+
+@pytest.mark.parametrize("text", ["", "name,group\nx,A\n", "label,group\n ,A\n"])
+def test_load_labels_rejects_bad_input(tmp_path, text):
+    with pytest.raises(ValueError):
+        embed.load_labels(write_csv(tmp_path, text))
+
+
+def test_load_embeddings_normalizes_rows(tmp_path):
+    E = embed.load_embeddings(write_npy(tmp_path, np.array([[3, 4, 0], [0, 0, 2]])), 2)
+    assert E.dtype == np.float32
+    assert np.allclose(E, [[0.6, 0.8, 0], [0, 0, 1]])
+
+
+def test_load_embeddings_leaves_unit_rows_untouched(tmp_path):
+    X = unit_rows(20, 8).astype(np.float32)
+    assert np.array_equal(embed.load_embeddings(write_npy(tmp_path, X), 20), X)
+
+
+@pytest.mark.parametrize("array, message", [
+    (np.ones(3), "2D"),
+    (np.ones((2, 4), dtype=complex), "real numbers"),
+    (np.ones((3, 4)), "3 rows but there are 2 labels"),
+    (np.ones((2, 2)), "at least 3 dimensions"),
+    (np.array([[1, 1, 1], [0, 0, 0]]), "row 1"),
+    (np.array([[1, np.nan, 1], [1, 1, 1]]), "row 0"),
+    (np.array([[1, 2, 3], ["a", 5, 6]], dtype=object), "allow_pickle"),
+])
+def test_load_embeddings_rejects_bad_input(tmp_path, array, message):
+    with pytest.raises(ValueError, match=message):
+        embed.load_embeddings(write_npy(tmp_path, array), 2)
+
+
+def test_main_maps_precomputed_embeddings_without_a_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(embed, "embed_words", lambda *a: pytest.fail("the model must not be used"))
+    n = 12  # fewer points than the default t-SNE perplexity
+    vectors = write_npy(tmp_path, unit_rows(n, 5) * 7)
+    labels = write_csv(tmp_path, "label,group\n" + "".join(f"item {i},g{i % 2}\n" for i in range(n)))
+    out = tmp_path / "out.json"
+    embed.main(["--embeddings", str(vectors), "--labels", str(labels), "--out", str(out), "--k", "3"])
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert (payload["model"], payload["dims"], payload["groups"]) == ("vectors", 5, ["g0", "g1"])
+    assert payload["words"][0] == "item 0"
+    assert len(payload["nn"]) == len(payload["tsne"]) == n and len(payload["nn"][0]) == 3
+    assert np.isfinite(payload["tsne"]).all()
+
+
+@pytest.mark.parametrize("argv", [
+    ["--embeddings", "v.npy"], ["--labels", "l.csv"],
+    ["--embeddings", "v.npy", "--labels", "l.csv", "--words", "words.json"],
+])
+def test_main_rejects_incomplete_or_conflicting_options(argv):
+    with pytest.raises(SystemExit):
+        embed.main(argv)

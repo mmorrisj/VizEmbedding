@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Word embedding map</title>
+<title>{{title}}</title>
 <style>
 :root{color-scheme:dark;--bg:#191919;--panel:#222222f2;--line:#3a3a3a;--ink:#efefef;--dim:#a6a6a6}
 *{box-sizing:border-box}
@@ -36,15 +36,15 @@ details h3{font-size:12px;margin:10px 0 2px}details button{padding:1px 5px;font-
 </head><body>
 <div id="labels" aria-hidden="true"></div>
 <aside id="panel">
-<h1>Word embedding map</h1><p id="sub"></p>
-<input id="q" list="dl" placeholder="Find a word, e.g. python" aria-label="Find a word"><datalist id="dl"></datalist>
+<h1>{{title}}</h1><p id="sub"></p>
+<input id="q" list="dl" placeholder="{{search}}" aria-label="Search {{items}}"><datalist id="dl"></datalist>
 <div class="seg"><button data-l="tsne" aria-pressed="true">Neighborhoods</button><button data-l="pca" aria-pressed="false">Raw projection</button></div>
 <p class="note" id="lnote"></p>
 <div id="legend"></div><div id="sel" hidden></div>
-<details><summary>All words as a list</summary><div id="all"></div></details>
+<details><summary>All {{items}} as a list</summary><div id="all"></div></details>
 </aside>
 <div id="hint">Drag to rotate · scroll to zoom · click a point</div>
-<script>const EMBEDDING_DATA=/*DATA*/;</script>
+<script>const PAGE=/*PAGE*/;const EMBEDDING_DATA=/*DATA*/;</script>
 <script type="module">
 /*APP*/
 </script></body></html>

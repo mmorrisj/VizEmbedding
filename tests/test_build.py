@@ -4,32 +4,33 @@ import pytest
 
 import build
 
-TEMPLATE = "<script>const EMBEDDING_DATA=/*DATA*/;</script><script type=module>/*APP*/</script>"
+PAGE = {"title": "T", "item": "word", "items": "words", "example": "", "description": "D."}
+TEMPLATE = "<script>const PAGE=/*PAGE*/;</script><script>const EMBEDDING_DATA=/*DATA*/;</script><script type=module>/*APP*/</script>"
 
 
-def test_render_fills_both_placeholders():
-    html = build.render(TEMPLATE, "run();\n", '{"a":1}\n')
-    assert html == '<script>const EMBEDDING_DATA={"a":1};</script><script type=module>run();</script>'
+def test_render_fills_every_placeholder():
+    html = build.render(TEMPLATE, "run();\n", '{"a":1}\n', PAGE)
+    assert html == f'<script>const PAGE={json.dumps(PAGE)};</script>' '<script>const EMBEDDING_DATA={"a":1};</script><script type=module>run();</script>'
 
 
 def test_render_escapes_script_end_tags_in_data():
     data = json.dumps({"words": ["</script><b>", "/*APP*/"]})
-    html = build.render(TEMPLATE, "run();", data)
-    assert html.count("</script>") == 2  # only the template's own
+    html = build.render(TEMPLATE, "run();", data, PAGE)
+    assert html.count("</script>") == 3  # only the template's own
     assert html.count("run();") == 1  # a placeholder-like word in the data is left alone
     inlined = html.split("EMBEDDING_DATA=")[1].split(";</script>")[0]
     assert json.loads(inlined) == json.loads(data)
 
 
-@pytest.mark.parametrize("template", ["/*APP*/", "/*DATA*/", "/*APP*/ /*DATA*/ /*DATA*/"])
+@pytest.mark.parametrize("template", ["/*APP*/ /*DATA*/", "/*DATA*/ /*PAGE*/", "/*APP*/ /*DATA*/ /*DATA*/ /*PAGE*/"])
 def test_render_rejects_templates_without_exactly_one_of_each_placeholder(template):
     with pytest.raises(ValueError):
-        build.render(template, "", "{}")
+        build.render(template, "", "{}", PAGE)
 
 
 def test_render_rejects_app_code_that_would_close_the_script_element():
     with pytest.raises(ValueError):
-        build.render(TEMPLATE, 'x = "</script>"', "{}")
+        build.render(TEMPLATE, 'x = "</script>"', "{}", PAGE)
 
 
 def test_bundle_inlines_local_modules_and_keeps_package_imports(tmp_path):
@@ -121,3 +122,27 @@ def test_split_build_writes_a_page_that_points_at_its_data(tmp_path):
 def test_out_sets_the_single_file_destination(tmp_path):
     build.main(["--out", str(tmp_path / "page.html")])
     assert (tmp_path / "page.html").read_text(encoding="utf-8") == build.build()
+
+
+def test_render_escapes_wording_in_html_and_script():
+    page = {**PAGE, "title": '</script><b a="1">&', "example": "x"}
+    html = build.render("<h1>{{title}}</h1><i>{{search}}</i>" + TEMPLATE, "run();", '{"w":"{{title}}"}', page)
+    assert html.startswith("<h1>&lt;/script&gt;&lt;b a=&quot;1&quot;&gt;&amp;</h1><i>Search words, e.g. x</i>")
+    assert html.count("</script>") == 3  # only the template's own
+    assert '{"w":"{{title}}"}' in html  # a placeholder-like word in the data is left alone
+
+
+def test_load_page_fills_defaults(tmp_path):
+    path = tmp_path / "page.json"
+    assert build.load_page(path) == {**build.PAGE_DEFAULTS, "items": "items"}
+    path.write_text('{"title": "Tickets", "item": "ticket"}', encoding="utf-8")
+    page = build.load_page(path)
+    assert (page["title"], page["item"], page["items"], page["example"]) == ("Tickets", "ticket", "tickets", "")
+
+
+@pytest.mark.parametrize("text", ["[]", '{"titel": "x"}', '{"title": ""}', '{"item": 3}', '{"items": null}'])
+def test_load_page_rejects_bad_settings(tmp_path, text):
+    path = tmp_path / "page.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        build.load_page(path)

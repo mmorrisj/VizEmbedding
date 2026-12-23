@@ -1,10 +1,12 @@
-"""Embed words with a local model, lay them out in 3D, write data.json.
+"""Embed words with a local model, or read your own embeddings, lay them out in 3D, write data.json.
 
 Usage: python embed.py [--words words.json] [--out data.json] [--model NAME] [--k 8]
+       python embed.py --embeddings vectors.npy --labels labels.csv [--out data.json] [--model NAME] [--k 8]
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import re
 from dataclasses import dataclass
@@ -20,6 +22,7 @@ LAYOUT_RADIUS = 50  # scene units that the 95th-percentile point sits from the o
 TSNE_PERPLEXITY = 18
 TSNE_SEED = 7
 GROUP_KEYS = {"words", "color", "mixed"}
+UNGROUPED = "Ungrouped"  # group for labels without one
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -66,6 +69,47 @@ def load_groups(path: str | Path) -> tuple[list[str], list[int], list[Group]]:
     return words, group, groups
 
 
+def load_labels(path: str | Path) -> tuple[list[str], list[int], list[Group]]:
+    """Read a CSV with a `label` column and an optional `group` column, one row per embedding.
+
+    Returns the same shape as load_groups. Groups are numbered in order of first appearance; rows
+    without a group go in a mixed "Ungrouped" one. Unlike words, labels may repeat.
+    """
+    labels: list[str] = []
+    group: list[int] = []
+    index: dict[str, int] = {}
+    with open(path, encoding="utf-8-sig", newline="") as f:  # -sig: Excel writes a BOM
+        reader = csv.DictReader(f)
+        if "label" not in (reader.fieldnames or []):
+            raise ValueError(f"{path}: expected a header row with a 'label' column and optionally 'group'")
+        for row in reader:
+            label = (row["label"] or "").strip()
+            if not label:
+                raise ValueError(f"{path}: empty label on line {reader.line_num}")
+            name = (row.get("group") or "").strip() or UNGROUPED
+            labels.append(label)
+            group.append(index.setdefault(name, len(index)))
+    return labels, group, [Group(name, mixed=name == UNGROUPED) for name in index]
+
+
+def load_embeddings(path: str | Path, count: int) -> np.ndarray:
+    """Read a .npy array with one row per label and return it as unit-length float32 rows."""
+    E = np.load(path, allow_pickle=False)  # pickled arrays can run code when loaded
+    if not isinstance(E, np.ndarray) or E.ndim != 2 or E.dtype.kind not in "fiu":
+        raise ValueError(f"{path}: expected a .npy file holding a 2D array of real numbers")
+    if len(E) != count:
+        raise ValueError(f"{path}: has {len(E)} rows but there are {count} labels")
+    if E.shape[1] < 3:
+        raise ValueError(f"{path}: embeddings need at least 3 dimensions, got {E.shape[1]}")
+    E = E.astype(np.float32)
+    norms = np.linalg.norm(E, axis=1, keepdims=True)
+    bad = np.flatnonzero(~np.isfinite(norms[:, 0]) | (norms[:, 0] == 0))
+    if len(bad):
+        raise ValueError(f"{path}: row {bad[0]} (counting from 0) is all zeros or not finite; {len(bad)} such rows")
+    # Leave unit-length input untouched so that it gives exactly the same map as embedding directly.
+    return E if np.allclose(norms, 1) else E / norms
+
+
 def embed_words(words: list[str], model: str = DEFAULT_MODEL) -> np.ndarray:
     """Return unit-length embeddings, one row per word."""
     from sentence_transformers import SentenceTransformer  # heavy import, only needed here
@@ -94,7 +138,8 @@ def layout_pca(E: np.ndarray) -> tuple[np.ndarray, float]:
 
 def layout_tsne(E: np.ndarray) -> np.ndarray:
     """Project to 3D with t-SNE on cosine distance."""
-    tsne = TSNE(3, metric="cosine", init="pca", perplexity=TSNE_PERPLEXITY, random_state=TSNE_SEED)
+    perplexity = min(TSNE_PERPLEXITY, (len(E) - 1) / 3)  # t-SNE needs it well below the point count
+    tsne = TSNE(3, metric="cosine", init="pca", perplexity=perplexity, random_state=TSNE_SEED)
     return tsne.fit_transform(E)
 
 
@@ -154,18 +199,31 @@ def report(payload: dict, E: np.ndarray, pca_variance: float, nn_idx: np.ndarray
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--words", default="words.json", help="JSON file mapping group names to word lists")
+    parser.add_argument("--words", help="JSON file mapping group names to word lists (default: words.json)")
+    parser.add_argument("--embeddings", help="use these embeddings instead of a model: .npy, one row per label")
+    parser.add_argument("--labels", help="CSV for --embeddings, in the same row order: label and optional group columns")
     parser.add_argument("--out", default="data.json", help="where to write the page data")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="sentence-transformers model name")
+    parser.add_argument("--model", help="sentence-transformers model name; with --embeddings, just the name to record "
+                                        f"(default: {DEFAULT_MODEL}, or the .npy file's name)")
     parser.add_argument("--k", type=int, default=DEFAULT_K, help="nearest neighbours to store per word")
     args = parser.parse_args(argv)
+    if bool(args.embeddings) != bool(args.labels):
+        parser.error("--embeddings and --labels must be used together")
+    if args.embeddings and args.words:
+        parser.error("--words cannot be combined with --embeddings; put the names in the --labels file")
 
-    words, group, groups = load_groups(args.words)
-    E = embed_words(words, args.model)
+    if args.embeddings:
+        model = args.model or Path(args.embeddings).stem
+        words, group, groups = load_labels(args.labels)
+        E = load_embeddings(args.embeddings, len(words))
+    else:
+        model = args.model or DEFAULT_MODEL
+        words, group, groups = load_groups(args.words or "words.json")
+        E = embed_words(words, model)
     nn_idx, nn_sim = nearest_neighbors(E, args.k)
     pca, pca_variance = layout_pca(E)
     tsne = layout_tsne(E)
-    payload = build_payload(model=args.model, words=words, group=group, groups=groups,
+    payload = build_payload(model=model, words=words, group=group, groups=groups,
                             E=E, tsne=tsne, pca=pca, nn_idx=nn_idx, nn_sim=nn_sim)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))

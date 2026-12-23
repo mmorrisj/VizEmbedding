@@ -1,4 +1,4 @@
-/* global EMBEDDING_DATA */
+/* global EMBEDDING_DATA, PAGE */
 // Interactive 3D map of word embeddings.
 // build.py inlines this file into template.html. The data is either inlined with it as JSON
 // (embedding-map.html) or fetched as binary files from beside the page (build.py --split).
@@ -48,7 +48,7 @@ const MAX_WORD_LABELS = 70;
 const MAX_WORD_LABELS_FOCUSED = 60;
 
 const LAYOUT_NOTES = {
-  tsne: `Arranged by t-SNE so close words stay close. Keeps ${Math.round(data.kept.tsne * 100)}% of each word's true nearest neighbors. Distances between far-apart clusters mean little.`,
+  tsne: `Arranged by t-SNE so close ${PAGE.items} stay close. Keeps ${Math.round(data.kept.tsne * 100)}% of each ${PAGE.item}'s true nearest neighbors. Distances between far-apart clusters mean little.`,
   pca: `A direct projection (PCA): ${data.dims} dimensions cast onto 3. Keeps ${Math.round(data.kept.pca * 100)}% of true nearest neighbors, so it looks messier.`,
 };
 
@@ -230,7 +230,7 @@ function element(tag, properties = {}, children = []) {
   return node;
 }
 
-$('#sub').textContent = `${COUNT} words placed by meaning. Position comes from an AI model; color is a category assigned by hand.`;
+$('#sub').textContent = `${COUNT} ${PAGE.items} placed by meaning. ${PAGE.description}`;
 
 const legendButtons = data.groups.map((name, g) => {
   const swatch = element('i');
@@ -316,7 +316,9 @@ function search(event) {
   let match = data.words.findIndex((word) => word.toLowerCase() === query);
   if (match < 0 && isEnter) match = data.words.findIndex((word) => word.toLowerCase().startsWith(query));
   if (match >= 0) select(match);
-  searchBox.setCustomValidity(match < 0 && isEnter ? 'That word is not on this map' : '');
+  // Pressing Enter also fires 'change' just after; that second call must not clear the message.
+  if (match < 0 && !isEnter) return;
+  searchBox.setCustomValidity(match < 0 ? `That ${PAGE.item} is not on this map` : '');
   if (isEnter) searchBox.reportValidity();
 }
 searchBox.addEventListener('change', search);
@@ -325,7 +327,7 @@ searchBox.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') search(event);
 });
 
-// "All words as a list": a keyboard-friendly alternative to clicking points.
+// The "All … as a list" section: a keyboard-friendly alternative to clicking points.
 data.groups.forEach((name, g) => {
   $('#all').append(element('h3', { textContent: name }));
   data.words.forEach((word, i) => {
