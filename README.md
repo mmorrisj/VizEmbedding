@@ -63,6 +63,19 @@ Rows are scaled to unit length, because similarity is measured as the cosine. Th
 so this suits thousands of items, not hundreds of thousands: 5,000 took about 1.5 minutes and
 1.2 GB on a 4-core machine.
 
+## Change the page's wording
+
+Edit `page.json`, then run `python build.py`. There is no need to run `embed.py` again.
+
+```json
+{"title": "Support tickets", "item": "ticket", "items": "tickets", "example": "refund"}
+```
+
+- `title` is the heading and the browser tab title.
+- `item` and `items` are the singular and plural name for a point. `items` defaults to `item` + "s".
+- `example` is the hint in the search box. Leave it out for none.
+- `description` is the sentence after "278 words placed by meaning."
+
 ## Larger maps: the split build
 
 `python build.py` inlines all the data into one HTML file, which is convenient but grows quickly:
@@ -101,6 +114,7 @@ Two things to know first:
 | File | Purpose |
 |---|---|
 | `words.json` | The words to map, grouped by category |
+| `page.json` | The page's title and wording |
 | `embed.py` | Embeds the words or reads your own embeddings, computes the 3D layouts and nearest neighbors, writes `data.json` |
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
 | `app.js` | The three.js code: scene, labels and the side panel |

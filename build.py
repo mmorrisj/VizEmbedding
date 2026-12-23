@@ -1,4 +1,4 @@
-"""Build the page from template.html, app.js (with its local modules) and data.json.
+"""Build the page from template.html, app.js (with its local modules), data.json and page.json.
 
 python build.py           one self-contained file, embedding-map.html, with the data inlined;
                           opens straight from disk
@@ -8,6 +8,7 @@ python build.py --split   a folder (dist/ by default) holding index.html plus th
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import re
 import struct
@@ -19,6 +20,14 @@ ROOT = Path(__file__).parent
 MANIFEST_VERSION = 1
 SIMILARITY_SCALE = 1000  # similarities are stored as 16-bit integers, in thousandths
 DATA_DIR = "data"
+# The page's wording when page.json is missing or leaves a setting out.
+PAGE_DEFAULTS = {
+    "title": "Embedding map",
+    "item": "item",
+    "items": None,  # plural; defaults to item + "s"
+    "example": "",  # shown as a hint in the search box
+    "description": "Position comes from an AI model; color is a category assigned by hand.",
+}
 DATA_FILES = {
     "words": "words.json",
     "group": "group.u16.bin",
@@ -57,16 +66,33 @@ def bundle(entry: Path) -> str:
     return bundled
 
 
-def render(template: str, app: str, data: str) -> str:
-    """Fill the /*APP*/ and /*DATA*/ placeholders in the template."""
-    for name in ("APP", "DATA"):
+def load_page(path: Path) -> dict[str, str]:
+    """Read the page's wording, filling in defaults. A missing file means all defaults."""
+    settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not isinstance(settings, dict) or set(settings) - set(PAGE_DEFAULTS):
+        raise ValueError(f"{path}: expected an object with only these keys: {', '.join(PAGE_DEFAULTS)}")
+    for key, value in settings.items():
+        if not isinstance(value, str) or (key in ("title", "item", "items") and not value.strip()):
+            raise ValueError(f"{path}: {key} must be a string, and title, item and items cannot be empty")
+    page = {**PAGE_DEFAULTS, **settings}
+    page["items"] = page["items"] or page["item"] + "s"
+    return page
+
+
+def render(template: str, app: str, data: str, page: dict[str, str]) -> str:
+    """Fill the template: /*APP*/, /*DATA*/ and /*PAGE*/ in scripts, {{name}} wording in the HTML."""
+    for name in ("APP", "DATA", "PAGE"):
         if template.count(f"/*{name}*/") != 1:
             raise ValueError(f"template must contain /*{name}*/ exactly once")
     if "</script" in app.lower():
         raise ValueError("the page script must not contain '</script'")
     # "</" inside the JSON would end the script element early; "<\/" means the same in JSON and JS.
-    parts = {"APP": app.strip(), "DATA": data.strip().replace("</", "<\\/")}
-    return re.sub(r"/\*(APP|DATA)\*/", lambda m: parts[m.group(1)], template)
+    script_json = lambda text: text.strip().replace("</", "<\\/")
+    parts = {"APP": app.strip(), "DATA": script_json(data), "PAGE": script_json(json.dumps(page, ensure_ascii=False))}
+    search = f"Search {page['items']}" + (f", e.g. {page['example']}" if page["example"] else "")
+    wording = {name: html.escape(text) for name, text in {**page, "search": search}.items()}
+    return re.sub(r"/\*(APP|DATA|PAGE)\*/|\{\{(\w+)\}\}",
+                  lambda m: parts[m.group(1)] if m.group(1) else wording[m.group(2)], template)
 
 
 def _pack(code: str, values: list) -> bytes:
@@ -113,7 +139,7 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
 def build(root: Path = ROOT) -> str:
     """Return the self-contained page for the sources in `root`."""
     read = lambda name: (root / name).read_text(encoding="utf-8")
-    return render(read("template.html"), bundle(root / "app.js"), read("data.json"))
+    return render(read("template.html"), bundle(root / "app.js"), read("data.json"), load_page(root / "page.json"))
 
 
 def build_split(out: Path, root: Path = ROOT) -> None:
@@ -122,7 +148,8 @@ def build_split(out: Path, root: Path = ROOT) -> None:
     _, files = split_data(json.loads(read("data.json")))
     pointer = json.dumps({"manifest": f"{DATA_DIR}/manifest.json"})
     (out / DATA_DIR).mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(render(read("template.html"), bundle(root / "app.js"), pointer), encoding="utf-8")
+    page = render(read("template.html"), bundle(root / "app.js"), pointer, load_page(root / "page.json"))
+    (out / "index.html").write_text(page, encoding="utf-8")
     for name, content in files.items():
         (out / DATA_DIR / name).write_bytes(content)
 
