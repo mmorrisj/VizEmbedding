@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { MIN_HIT_RADIUS, drawnRadius, pickPoint } from '../picking.js';
+import { drawnRadius, pickPoint, pointSizing } from '../picking.js';
 
 const POINT_SCALE = 1000;
 const PIXEL_RATIO = 1;
+const { minPixels, minHitRadius } = pointSizing(1); // full-size points
 
 /**
  * Build a pickPoint view from readable point specs.
@@ -20,6 +21,8 @@ function viewOf(points) {
     alphas: new Float32Array(count),
     pointScale: POINT_SCALE,
     pixelRatio: PIXEL_RATIO,
+    minPixels,
+    minHitRadius,
   };
   points.forEach(({ x, y, radius = 10, depth = 100, alpha = 1, visible = true }, i) => {
     view.screen.set([x, y, visible ? depth : -1], i * 3);
@@ -32,18 +35,41 @@ function viewOf(points) {
 
 const DIM = 0.13;
 
-test('drawnRadius follows size / depth and halves the diameter', () => {
-  assert.equal(drawnRadius(2, 1000, 100, 1), 10);
-  assert.equal(drawnRadius(2, 1000, 50, 1), 20);
+test('maps of up to 300 points are drawn at full size', () => {
+  const full = { size: 2, activeSize: 3.2, minPixels: 5, minHitRadius: 5 };
+  for (const count of [0, 1, 278, 300]) assert.deepEqual(pointSizing(count), full);
 });
 
-test('drawnRadius clamps the diameter to 5..90 device pixels', () => {
-  assert.equal(drawnRadius(2, 1000, 1e6, 1), 2.5);
-  assert.equal(drawnRadius(2, 1000, 1, 1), 45);
+test('larger maps get smaller points, with floors and a selected point that stands out', () => {
+  assert.equal(pointSizing(1200).size, 1);
+  let previous = pointSizing(300);
+  for (const count of [301, 5000, 50000, 1e6]) {
+    const sizing = pointSizing(count);
+    assert.ok(sizing.size < previous.size);
+    assert.ok(sizing.activeSize / sizing.size > previous.activeSize / previous.size);
+    assert.ok(sizing.minPixels >= 2 && sizing.minHitRadius >= 2);
+    previous = sizing;
+  }
+});
+
+test('in a dense map the point under the pointer wins over a front one just beside it', () => {
+  const points = [{ x: 100, y: 100, radius: 1, depth: 200 }, { x: 104, y: 100, radius: 1, depth: 50 }];
+  assert.equal(pickPoint({ ...viewOf(points), ...pointSizing(50000) }, 100, 100), 0);
+});
+
+test('drawnRadius follows size / depth and halves the diameter', () => {
+  assert.equal(drawnRadius(2, 1000, 100, 1, 5), 10);
+  assert.equal(drawnRadius(2, 1000, 50, 1, 5), 20);
+});
+
+test('drawnRadius clamps the diameter between minPixels and 90 device pixels', () => {
+  assert.equal(drawnRadius(2, 1000, 1e6, 1, 5), 2.5);
+  assert.equal(drawnRadius(2, 1000, 1e6, 1, 2), 1);
+  assert.equal(drawnRadius(2, 1000, 1, 1, 5), 45);
 });
 
 test('drawnRadius converts device pixels to CSS pixels', () => {
-  assert.equal(drawnRadius(2, 2000, 100, 2), 10);
+  assert.equal(drawnRadius(2, 2000, 100, 2, 5), 10);
 });
 
 test('empty space picks nothing', () => {
@@ -113,8 +139,8 @@ test('points outside the view volume are ignored', () => {
 
 test('tiny far-away points keep a minimum hit radius', () => {
   const view = viewOf([{ x: 100, y: 100, radius: 2.5 }]);
-  assert.equal(pickPoint(view, 100 + MIN_HIT_RADIUS, 100, 0), 0);
-  assert.equal(pickPoint(view, 100 + MIN_HIT_RADIUS + 0.5, 100, 0), -1);
+  assert.equal(pickPoint(view, 100 + minHitRadius, 100, 0), 0);
+  assert.equal(pickPoint(view, 100 + minHitRadius + 0.5, 100, 0), -1);
 });
 
 test('the default slop is 16 px', () => {

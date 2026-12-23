@@ -163,16 +163,32 @@ async function fetchDataset(manifestUrl, fetchFile = fetch) {
 }
 // ---- end of dataset.js
 // ---- inlined from picking.js
-// Works out which point is under the pointer. Pure functions with no three.js or DOM dependency,
+// Works out how big points are drawn and which one is under the pointer. Pure functions with no three.js or DOM dependency,
 // so they can be unit-tested with Node (tests/picking.test.js). build.py inlines this into the page.
 
-const MIN_POINT_PIXELS = 5; // drawn diameter limits, in device pixels (also used by the shader)
-const MAX_POINT_PIXELS = 90;
-const MIN_HIT_RADIUS = 5; // CSS px; far-away points are drawn tiny but stay this easy to hit
+const MAX_POINT_PIXELS = 90; // largest drawn diameter, in device pixels (also used by the shader)
+const FULL_SIZE_COUNT = 300; // maps up to this many points are drawn at full size
+
+/**
+ * Point sizes for a map of `count` points, so that large maps do not merge into solid blobs.
+ *   size          world-space diameter
+ *   activeSize    the same for a selected or hovered point; shrinks more slowly so it stands out
+ *   minPixels     smallest drawn diameter, in device pixels
+ *   minHitRadius  smallest clickable radius, in CSS px
+ */
+function pointSizing(count) {
+  const scale = Math.min(1, Math.sqrt(FULL_SIZE_COUNT / count)); // keeps the total drawn area constant
+  return {
+    size: 2 * scale,
+    activeSize: 3.2 * Math.sqrt(scale),
+    minPixels: Math.max(2, 5 * scale),
+    minHitRadius: Math.max(2, 5 * scale),
+  };
+}
 
 /** Radius of a point as drawn, in CSS px. Mirrors gl_PointSize in the vertex shader. */
-function drawnRadius(size, pointScale, depth, pixelRatio) {
-  const diameter = Math.min(MAX_POINT_PIXELS, Math.max(MIN_POINT_PIXELS, size * pointScale / depth));
+function drawnRadius(size, pointScale, depth, pixelRatio, minPixels) {
+  const diameter = Math.min(MAX_POINT_PIXELS, Math.max(minPixels, size * pointScale / depth));
   return diameter / pixelRatio / 2;
 }
 
@@ -190,9 +206,10 @@ function drawnRadius(size, pointScale, depth, pixelRatio) {
  *   alphas      Float32Array, opacity; above 0.5 counts as highlighted
  *   pointScale  number, the shader's size-to-device-pixels factor
  *   pixelRatio  number, device pixels per CSS px
+ *   minPixels, minHitRadius  from pointSizing()
  */
 function pickPoint(view, x, y, slop = 16) {
-  const { screen, viewDepth, sizes, alphas, pointScale, pixelRatio } = view;
+  const { screen, viewDepth, sizes, alphas, pointScale, pixelRatio, minPixels, minHitRadius } = view;
   let hit = -1;
   let hitDepth = Infinity;
   let hitHighlighted = false;
@@ -202,7 +219,8 @@ function pickPoint(view, x, y, slop = 16) {
     if (screen[i * 3 + 2] < 0) continue;
     const distanceSq = (screen[i * 3] - x) ** 2 + (screen[i * 3 + 1] - y) ** 2;
     const highlighted = alphas[i] > 0.5;
-    const hitRadius = Math.max(MIN_HIT_RADIUS, drawnRadius(sizes[i], pointScale, viewDepth[i], pixelRatio));
+    const radius = drawnRadius(sizes[i], pointScale, viewDepth[i], pixelRatio, minPixels);
+    const hitRadius = Math.max(minHitRadius, radius);
     if (distanceSq <= hitRadius * hitRadius) {
       const better = highlighted === hitHighlighted ? viewDepth[i] < hitDepth : highlighted;
       if (better) {
@@ -250,8 +268,7 @@ const FLY_DISTANCE = 48; // camera distance from a word after flying to it
 const FLY_MS = 900;
 const MORPH_MS = 1100;
 
-const POINT_SIZE = 2;
-const POINT_SIZE_ACTIVE = 3.2;
+const POINT = pointSizing(COUNT);
 const DIM_ALPHA = 0.13;
 
 const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
@@ -340,7 +357,7 @@ void main() {
   a = aAlpha;
   vec4 m = modelViewMatrix * vec4(position, 1.);
   gl_Position = projectionMatrix * m;
-  gl_PointSize = clamp(aSize * h / -m.z, ${MIN_POINT_PIXELS}., ${MAX_POINT_PIXELS}.);
+  gl_PointSize = clamp(aSize * h / -m.z, ${POINT.minPixels.toFixed(3)}, ${MAX_POINT_PIXELS}.);
   // Each pass draws only its own points; move the others outside the clip volume.
   if ((aAlpha < .5) != (dim > .5)) gl_Position = vec4(2., 2., 2., 1.);
 }`;
@@ -401,7 +418,7 @@ function updatePointStyles() {
   for (let i = 0; i < COUNT; i++) {
     const on = highlighted ? highlighted.has(i) : focusGroup < 0 || data.group[i] === focusGroup;
     alphas[i] = on ? 1 : DIM_ALPHA;
-    sizes[i] = i === selected || i === hovered ? POINT_SIZE_ACTIVE : POINT_SIZE;
+    sizes[i] = i === selected || i === hovered ? POINT.activeSize : POINT.size;
   }
   pointGeometry.attributes.aAlpha.needsUpdate = true;
   pointGeometry.attributes.aSize.needsUpdate = true;
@@ -573,7 +590,9 @@ function projectPoints() {
 
 // What pickPoint needs to know about the points as drawn. The arrays are shared, not copied;
 // resize() keeps the two numbers current.
-const pickView = { screen, viewDepth, sizes, alphas, pointScale: 1, pixelRatio: 1 };
+const pickView = {
+  screen, viewDepth, sizes, alphas, pointScale: 1, pixelRatio: 1, minPixels: POINT.minPixels, minHitRadius: POINT.minHitRadius,
+};
 const pick = (x, y, slop) => pickPoint(pickView, x, y, slop);
 
 let pointerDownAt = null;

@@ -75,7 +75,8 @@ exact. On a 4-core machine with 384-dimension embeddings:
 
 The first UMAP run takes about 20 seconds longer while it compiles. The more items there are, the
 fewer of each item's true neighbors a 3D layout can keep; the page shows the percentage. The side
-panel's neighbors and scores are exact at any size. For large maps, use the split build below.
+panel's neighbors and scores are exact at any size. Points are drawn smaller on maps of more than
+300 items, so clusters do not merge into solid blobs. For large maps, use the split build below.
 
 ## Change the page's wording
 
@@ -133,7 +134,7 @@ Two things to know first:
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
 | `app.js` | The three.js code: scene, labels and the side panel |
 | `dataset.js` | Loads the data, inlined or from the split build's binary files, into typed arrays |
-| `picking.js` | Works out which point is under the pointer; pure functions, imported by `app.js` |
+| `picking.js` | Works out point sizes and which point is under the pointer; pure functions, imported by `app.js` |
 | `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
 | `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js` and `dataset.js` (Node) |
