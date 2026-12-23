@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
-import { MAX_POINT_PIXELS, MIN_POINT_PIXELS, pickPoint } from './picking.js';
+import { MAX_POINT_PIXELS, pickPoint, pointSizing } from './picking.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -38,8 +38,7 @@ const FLY_DISTANCE = 48; // camera distance from a word after flying to it
 const FLY_MS = 900;
 const MORPH_MS = 1100;
 
-const POINT_SIZE = 2;
-const POINT_SIZE_ACTIVE = 3.2;
+const POINT = pointSizing(COUNT);
 const DIM_ALPHA = 0.13;
 
 const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
@@ -128,7 +127,7 @@ void main() {
   a = aAlpha;
   vec4 m = modelViewMatrix * vec4(position, 1.);
   gl_Position = projectionMatrix * m;
-  gl_PointSize = clamp(aSize * h / -m.z, ${MIN_POINT_PIXELS}., ${MAX_POINT_PIXELS}.);
+  gl_PointSize = clamp(aSize * h / -m.z, ${POINT.minPixels.toFixed(3)}, ${MAX_POINT_PIXELS}.);
   // Each pass draws only its own points; move the others outside the clip volume.
   if ((aAlpha < .5) != (dim > .5)) gl_Position = vec4(2., 2., 2., 1.);
 }`;
@@ -189,7 +188,7 @@ function updatePointStyles() {
   for (let i = 0; i < COUNT; i++) {
     const on = highlighted ? highlighted.has(i) : focusGroup < 0 || data.group[i] === focusGroup;
     alphas[i] = on ? 1 : DIM_ALPHA;
-    sizes[i] = i === selected || i === hovered ? POINT_SIZE_ACTIVE : POINT_SIZE;
+    sizes[i] = i === selected || i === hovered ? POINT.activeSize : POINT.size;
   }
   pointGeometry.attributes.aAlpha.needsUpdate = true;
   pointGeometry.attributes.aSize.needsUpdate = true;
@@ -361,7 +360,9 @@ function projectPoints() {
 
 // What pickPoint needs to know about the points as drawn. The arrays are shared, not copied;
 // resize() keeps the two numbers current.
-const pickView = { screen, viewDepth, sizes, alphas, pointScale: 1, pixelRatio: 1 };
+const pickView = {
+  screen, viewDepth, sizes, alphas, pointScale: 1, pixelRatio: 1, minPixels: POINT.minPixels, minHitRadius: POINT.minHitRadius,
+};
 const pick = (x, y, slop) => pickPoint(pickView, x, y, slop);
 
 let pointerDownAt = null;
