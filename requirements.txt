@@ -1,4 +1,5 @@
-# numpy and scikit-learn are pinned exactly: the t-SNE layout can change between versions.
+# Pinned exactly, except the last: the t-SNE and UMAP layouts can change between versions.
 numpy==2.5.5
 scikit-learn==1.10.0
+umap-learn==0.6.1
 sentence-transformers>=2.2,<7

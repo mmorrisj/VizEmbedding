@@ -121,6 +121,7 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
         "colors": data.get("colors") or [None] * len(groups),
         "mixed": data.get("mixed") or [False] * len(groups),
         "kept": data["kept"],
+        "method": data.get("method", "tsne"),
         "files": DATA_FILES,
     }
     flat = lambda rows: [value for row in rows for value in row]

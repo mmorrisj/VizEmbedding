@@ -48,7 +48,7 @@ const MAX_WORD_LABELS = 70;
 const MAX_WORD_LABELS_FOCUSED = 60;
 
 const LAYOUT_NOTES = {
-  tsne: `Arranged by t-SNE so close ${PAGE.items} stay close. Keeps ${Math.round(data.kept.tsne * 100)}% of each ${PAGE.item}'s true nearest neighbors. Distances between far-apart clusters mean little.`,
+  tsne: `Arranged by ${data.method === 'umap' ? 'UMAP' : 't-SNE'} so close ${PAGE.items} stay close. Keeps ${Math.round(data.kept.tsne * 100)}% of each ${PAGE.item}'s true nearest neighbors. Distances between far-apart clusters mean little.`,
   pca: `A direct projection (PCA): ${data.dims} dimensions cast onto 3. Keeps ${Math.round(data.kept.pca * 100)}% of true nearest neighbors, so it looks messier.`,
 };
 

@@ -84,7 +84,7 @@ def test_build_payload_shape_matches_what_the_page_reads():
     payload = embed.build_payload(model="org/some-model", words=[f"w{i}" for i in range(n)],
                                   group=[i % 2 for i in range(n)],
                                   groups=[embed.Group("a", color="#112233"), embed.Group("b", mixed=True)],
-                                  E=E, tsne=pca, pca=pca, nn_idx=idx, nn_sim=sim)
+                                  E=E, near=pca, method="umap", pca=pca, nn_idx=idx, nn_sim=sim)
     json.dumps(payload)  # must be serialisable
     assert payload["model"] == "some-model" and payload["dims"] == 16
     assert len(payload["tsne"]) == len(payload["pca"]) == len(payload["nn"]) == n
@@ -94,6 +94,7 @@ def test_build_payload_shape_matches_what_the_page_reads():
     assert payload["groups"] == ["a", "b"]
     assert payload["colors"] == ["#112233", None]
     assert payload["mixed"] == [False, True]
+    assert payload["method"] == "umap"
 
 
 def write_csv(tmp_path, text, encoding="utf-8"):
@@ -173,3 +174,51 @@ def test_main_maps_precomputed_embeddings_without_a_model(tmp_path, monkeypatch)
 def test_main_rejects_incomplete_or_conflicting_options(argv):
     with pytest.raises(SystemExit):
         embed.main(argv)
+
+
+@pytest.mark.parametrize("block", [1, 7, 60, 1000])
+def test_nearest_neighbors_matches_a_full_sort_for_any_block_size(block):
+    E = unit_rows(60, 5)
+    S = E @ E.T
+    np.fill_diagonal(S, -np.inf)
+    idx, sim = embed.nearest_neighbors(E, 6, block=block)
+    assert np.array_equal(idx, np.argsort(-S, axis=1)[:, :6])
+    assert np.allclose(sim, np.take_along_axis(S, idx, axis=1))
+
+
+def test_nearest_neighbors_never_returns_self_among_duplicates():
+    idx, _ = embed.nearest_neighbors(np.tile(unit_rows(1, 4), (5, 1)), 4)
+    assert all(sorted([i, *row]) == list(range(5)) for i, row in enumerate(idx.tolist()))
+
+
+def test_neighbors_kept_matches_brute_force():
+    X = np.random.default_rng(3).normal(size=(80, 3))
+    idx, _ = embed.nearest_neighbors(unit_rows(80, 9), 5)
+    D = np.linalg.norm(X[:, None] - X[None], axis=2)
+    np.fill_diagonal(D, np.inf)
+    near = np.argsort(D, axis=1)[:, :5]
+    expected = np.mean([len(set(a) & set(b)) / 5 for a, b in zip(near, idx)])
+    assert embed.neighbors_kept(X, idx) == pytest.approx(expected)
+
+
+def run_main(tmp_path, n, *options):
+    vectors = write_npy(tmp_path, unit_rows(n, 6))
+    labels = write_csv(tmp_path, "label\n" + "".join(f"item {i}\n" for i in range(n)))
+    out = tmp_path / "out.json"
+    embed.main(["--embeddings", str(vectors), "--labels", str(labels), "--out", str(out), "--k", "4", *options])
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("n", [8, 60])  # fewer and more points than UMAP's neighbour count
+def test_umap_layout_is_finite_and_reproducible(tmp_path, n):
+    payload = run_main(tmp_path, n, "--layout", "umap")
+    assert payload["method"] == "umap" and len(payload["nn"][0]) == 4
+    assert np.array(payload["tsne"]).shape == (n, 3) and np.isfinite(payload["tsne"]).all()
+    assert run_main(tmp_path, n, "--layout", "umap") == payload
+
+
+def test_auto_layout_switches_to_umap_above_the_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(embed, "TSNE_MAX_POINTS", 20)
+    monkeypatch.setattr(embed, "layout_umap", lambda E, idx, sim: E[:, :3])
+    assert run_main(tmp_path, 20)["method"] == "tsne"
+    assert run_main(tmp_path, 21)["method"] == "umap"
