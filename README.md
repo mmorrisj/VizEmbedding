@@ -39,6 +39,30 @@ python build.py
 
 The first run downloads the model if it isn't already cached.
 
+## Use your own embeddings
+
+If you already have embeddings, from any model and of anything, skip the model step:
+
+```
+python embed.py --embeddings vectors.npy --labels labels.csv
+python build.py
+```
+
+- `vectors.npy` is a 2D NumPy array, one row per item (`np.save("vectors.npy", array)`).
+- `labels.csv` has one row per item **in the same order**, with a `label` column and an optional
+  `group` column that sets the color. Items without a group are drawn grey.
+
+```csv
+label,group
+Refund not received,Billing
+App crashes on login,Bugs
+```
+
+Rows are scaled to unit length, because similarity is measured as the cosine. This overwrites
+`data.json`; use `--out` to write elsewhere. Memory grows with the square of the number of items,
+so this suits thousands of items, not hundreds of thousands: 5,000 took about 1.5 minutes and
+1.2 GB on a 4-core machine.
+
 ## Larger maps: the split build
 
 `python build.py` inlines all the data into one HTML file, which is convenient but grows quickly:
@@ -77,7 +101,7 @@ Two things to know first:
 | File | Purpose |
 |---|---|
 | `words.json` | The words to map, grouped by category |
-| `embed.py` | Embeds the words, computes the 3D layouts and nearest neighbors, writes `data.json` |
+| `embed.py` | Embeds the words or reads your own embeddings, computes the 3D layouts and nearest neighbors, writes `data.json` |
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
 | `app.js` | The three.js code: scene, labels and the side panel |
 | `dataset.js` | Loads the data, inlined or from the split build's binary files, into typed arrays |
