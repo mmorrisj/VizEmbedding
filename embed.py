@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
+from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.manifold import TSNE
 from sklearn.neighbors import NearestNeighbors
 
@@ -36,6 +38,9 @@ UMAP_SEED = 7
 EXACT_MAX_POINTS = 50_000  # above this, --search auto uses the approximate search
 ANN_CANDIDATES = 30  # neighbours the approximate search tracks per point; more is slower but finds more
 ANN_SEED = 7
+MAX_AUTO_GROUPS = 30  # more colours than this are hard to tell apart
+GROUP_SEED = 7
+GROUP_NAME_LENGTH = 40
 GROUP_KEYS = {"words", "color", "mixed"}
 UNGROUPED = "Ungrouped"  # group for labels without one
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -309,6 +314,50 @@ def neighbors_kept(X: np.ndarray, nn_idx: np.ndarray) -> float:
     return float(np.mean([len(set(a) & set(b)) / k for a, b in zip(near.tolist(), nn_idx.tolist())]))
 
 
+def find_groups(labels: list[str], E: np.ndarray, near: np.ndarray, count: int) -> tuple[list[int], list[Group]]:
+    """Split items into `count` groups by position in the layout `near`, largest first, and name them.
+
+    Grouping by layout keeps each colour together on the map. It also matched the known topics of a
+    real dataset better than grouping by embedding, or than density-based clustering.
+    """
+    if not 0 < count <= len(labels):
+        raise ValueError(f"the number of groups must be between 1 and {len(labels)}, got {count}")
+    found = KMeans(count, n_init=4, random_state=GROUP_SEED).fit_predict(near)
+    sizes = np.bincount(found, minlength=count)
+    order = [g for g in np.argsort(-sizes, kind="stable") if sizes[g]]  # coinciding points can leave a group empty
+    group = np.argsort(order)[np.searchsorted(np.sort(order), found)]
+    return group.tolist(), [Group(name) for name in name_groups(labels, E, group)]
+
+
+def name_groups(labels: list[str], E: np.ndarray, group: np.ndarray) -> list[str]:
+    """Name each group after up to three words that set it apart, or else its most typical item."""
+    try:
+        counter = CountVectorizer(binary=True, min_df=2, stop_words="english", token_pattern=r"\b[^\W\d_]{3,}\b")
+        uses = counter.fit_transform(labels)
+        vocabulary = counter.get_feature_names_out()
+    except ValueError:  # no word appears in two labels
+        uses = None
+    names: list[str] = []
+    for g in range(group.max() + 1):
+        members = np.flatnonzero(group == g)
+        words: list[str] = []
+        if uses is not None:
+            counts = np.asarray(uses[members].sum(axis=0)).ravel()
+            share, overall = counts / len(members), np.asarray(uses.mean(axis=0)).ravel()
+            score = share * np.log(np.maximum(share, 1e-12) / overall)
+            for i in np.argsort(-score, kind="stable"):
+                if len(words) == 3 or score[i] <= 0 or counts[i] < 2:
+                    break
+                if not any(vocabulary[i].startswith(w) or w.startswith(vocabulary[i]) for w in words):  # atm, atms
+                    words.append(vocabulary[i])
+        typical = labels[members[np.argmax(E[members] @ E[members].mean(axis=0))]]
+        name = ", ".join(words) or typical
+        name = name if len(name) <= GROUP_NAME_LENGTH else name[:GROUP_NAME_LENGTH - 1].rstrip() + "…"
+        repeats = sum(other == name or other.startswith(f"{name} (") for other in names)
+        names.append(f"{name} ({repeats + 1})" if repeats else name)
+    return names
+
+
 def build_payload(
     *,
     model: str,
@@ -321,6 +370,7 @@ def build_payload(
     pca: np.ndarray,
     nn_idx: np.ndarray,
     nn_sim: np.ndarray,
+    auto_groups: bool = False,
 ) -> dict:
     """Assemble the JSON-serialisable structure that the page reads.
 
@@ -340,6 +390,7 @@ def build_payload(
         colors=[g.color for g in groups],
         mixed=[g.mixed for g in groups],
         method=method,
+        autoGroups=auto_groups,
     )
 
 
@@ -371,7 +422,12 @@ def main(argv: list[str] | None = None) -> None:
                         help=f"neighbourhood layout; auto is t-SNE up to {TSNE_MAX_POINTS} points, then UMAP")
     parser.add_argument("--search", choices=["auto", "exact", "approximate"], default="auto",
                         help=f"nearest-neighbour search; auto is exact up to {EXACT_MAX_POINTS} points, then approximate")
+    parser.add_argument("--groups", type=int, metavar="N",
+                        help="find N groups automatically, ignoring any in the data; 0 never does. By default "
+                             "groups are found only when the data has none")
     args = parser.parse_args(argv)
+    if args.groups is not None and args.groups < 0:
+        parser.error("--groups cannot be negative")
     parquet = bool(args.embeddings) and Path(args.embeddings).suffix.lower() in (".parquet", ".pq")
     columns = {name: value for name in ("label_column", "group_column", "embedding_column")
                if (value := getattr(args, name)) is not None}
@@ -407,7 +463,13 @@ def main(argv: list[str] | None = None) -> None:
         print(f"approximate search found {estimate_recall(E, nn_idx):.1%} of true nearest neighbours (estimated)")
     pca, pca_variance = layout_pca(E)
     near = layout_tsne(E) if method == "tsne" else layout_umap(E, all_idx, all_sim)
-    payload = build_payload(model=model, words=words, group=group, groups=groups,
+    find = args.groups
+    if find is None:
+        ungrouped = [g.name for g in groups] == [UNGROUPED]
+        find = min(MAX_AUTO_GROUPS, max(1, round((len(E) / 2) ** 0.5))) if ungrouped else 0
+    if find:
+        group, groups = find_groups(words, E, near, find)
+    payload = build_payload(auto_groups=bool(find), model=model, words=words, group=group, groups=groups,
                             E=E, near=near, method=method, pca=pca, nn_idx=nn_idx, nn_sim=nn_sim)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))

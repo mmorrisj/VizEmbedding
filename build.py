@@ -26,7 +26,7 @@ PAGE_DEFAULTS = {
     "item": "item",
     "items": None,  # plural; defaults to item + "s"
     "example": "",  # shown as a hint in the search box
-    "description": "Position comes from an AI model; color is a category assigned by hand.",
+    "description": "",  # empty: the page says where position and color come from
 }
 DATA_FILES = {
     "words": "words.json",
@@ -122,6 +122,7 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
         "mixed": data.get("mixed") or [False] * len(groups),
         "kept": data["kept"],
         "method": data.get("method", "tsne"),
+        "autoGroups": data.get("autoGroups", False),
         "files": DATA_FILES,
     }
     flat = lambda rows: [value for row in rows for value in row]

@@ -2,6 +2,5 @@
   "title": "Word embedding map",
   "item": "word",
   "items": "words",
-  "example": "python",
-  "description": "Position comes from an AI model; color is a category assigned by hand."
+  "example": "python"
 }
