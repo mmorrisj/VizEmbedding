@@ -34,7 +34,7 @@ python embed.py
 python build.py
 ```
 
-`embed.py` also takes `--words`, `--out`, `--model`, `--layout`, `--search` and `--k` (neighbors stored per word); run
+`embed.py` also takes `--words`, `--out`, `--model`, `--layout`, `--search`, `--groups` and `--k` (neighbors stored per word); run
 `python embed.py --help` for details.
 
 The first run downloads the model if it isn't already cached.
@@ -57,7 +57,7 @@ The file has one row per item, with these columns. Any others are ignored.
 |---|---|---|
 | `label` | The item's name | `--label-column title` |
 | `embedding` | A list of numbers, the same length in every row | `--embedding-column vector` |
-| `group` (optional) | Sets the color; items without one are drawn grey | `--group-column team` |
+| `group` (optional) | Sets the color; see below if you have none | `--group-column team` |
 
 ### From NumPy and CSV files
 
@@ -80,6 +80,13 @@ App crashes on login,Bugs
 
 Rows are scaled to unit length, because similarity is measured as the cosine. This overwrites
 `data.json`; use `--out` to write elsewhere.
+
+### Items without groups
+
+If none of your items has a group, `embed.py` finds up to 30 by position on the map and names each
+after the words that set it apart, such as "station, railway, route". Treat them as a guide to the
+map, not as real categories. `--groups 12` asks for that many, replacing any groups in the data.
+`--groups 0` turns this off. If only some items have a group, the rest are drawn grey.
 
 ### Large datasets
 
@@ -114,7 +121,7 @@ Edit `page.json`, then run `python build.py`. There is no need to run `embed.py`
 - `title` is the heading and the browser tab title.
 - `item` and `items` are the singular and plural name for a point. `items` defaults to `item` + "s".
 - `example` is the hint in the search box. Leave it out for none.
-- `description` is the sentence after "278 words placed by meaning."
+- `description` replaces the sentence after "278 words placed by meaning."
 
 ## Larger maps: the split build
 

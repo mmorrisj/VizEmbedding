@@ -335,3 +335,48 @@ def test_auto_search_is_approximate_only_above_the_limit(tmp_path, monkeypatch):
     run_main(tmp_path, 22, "--search", "exact")
     run_main(tmp_path, 19, "--search", "approximate")
     assert calls == [21, 19]
+
+
+def test_find_groups_recovers_clear_clusters_and_names_them_by_shared_words():
+    kinds = ["river boat"] * 12 + ["railway station"] * 8 + ["film"] * 4
+    labels = [f"The {kind} {i}" for i, kind in enumerate(kinds)]
+    near = np.repeat([[0.0, 0, 0], [50, 0, 0], [0, 50, 0]], [12, 8, 4], axis=0) + unit_rows(24, 3)
+    group, groups = embed.find_groups(labels, unit_rows(24, 6), near, 3)
+    assert group == [0] * 12 + [1] * 8 + [2] * 4  # largest first
+    assert [set(g.name.split(", ")) for g in groups] == [{"river", "boat"}, {"railway", "station"}, {"film"}]
+    assert not any(g.mixed for g in groups)
+
+
+def test_find_groups_survives_coinciding_points():
+    with pytest.warns(match="distinct clusters"):
+        group, groups = embed.find_groups(list("abcdef"), unit_rows(6, 4), np.repeat(np.eye(3)[:2], 3, axis=0), 4)
+    assert sorted(set(group)) == [0, 1] and len(groups) == 2
+
+
+@pytest.mark.parametrize("count", [0, 7])
+def test_find_groups_rejects_a_bad_count(count):
+    with pytest.raises(ValueError, match="number of groups"):
+        embed.find_groups(list("abcdef"), unit_rows(6, 4), unit_rows(6, 3), count)
+
+
+def test_name_groups_falls_back_to_the_most_typical_item_and_keeps_names_unique():
+    E = np.array([[1, 0, 0], [0.9, 0.1, 0], [0.9, -0.1, 0], [0, 1, 0]])
+    assert embed.name_groups(["mid", "left", "right", "x" * 60], E, np.array([0, 0, 0, 1])) == ["mid", "x" * 39 + "…"]
+    assert embed.name_groups(["same"] * 3, np.eye(3), np.array([0, 1, 2])) == ["same", "same (2)", "same (3)"]
+    words = ["atm fees", "atms fees", "atm fees", "atms fees", "pin", "pin"]
+    name = embed.name_groups(words, unit_rows(6, 4), np.array([0] * 4 + [1] * 2))[0]
+    assert len({"atm", "atms"} & set(name.split(", "))) == 1  # not both forms of one word
+
+
+def test_groups_are_found_only_when_missing_or_asked_for(tmp_path):
+    found = run_main(tmp_path, 60)
+    assert found["autoGroups"] and len(found["groups"]) == 5 and not any(found["mixed"])
+    assert run_main(tmp_path, 60) == found
+    off = run_main(tmp_path, 60, "--groups", "0")
+    assert not off["autoGroups"] and off["groups"] == ["Ungrouped"]
+    labels = write_csv(tmp_path, "label,group\n" + "".join(f"item {i},{'ab'[i % 2] if i else ''}\n" for i in range(60)))
+    args = ["--embeddings", str(write_npy(tmp_path, unit_rows(60, 6))), "--labels", str(labels), "--out", str(tmp_path / "o")]
+    embed.main(args)
+    assert json.loads((tmp_path / "o").read_text())["groups"] == ["Ungrouped", "b", "a"]
+    embed.main([*args, "--groups", "3"])
+    assert len(json.loads((tmp_path / "o").read_text())["groups"]) == 3

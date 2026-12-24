@@ -49,6 +49,7 @@ const MAX_WORD_LABELS_FOCUSED = 60;
 const MAX_SUGGESTIONS = 1000; // search suggestions offered at once
 const MAX_LISTED = 5000; // buttons in the "All … as a list" section, shared equally between groups
 
+const DESCRIPTION = `Position comes from an AI model; color is a ${data.autoGroups ? 'group found automatically' : 'category assigned by hand'}.`;
 const LAYOUT_NOTES = {
   tsne: `Arranged by ${data.method === 'umap' ? 'UMAP' : 't-SNE'} so close ${PAGE.items} stay close. Keeps ${Math.round(data.kept.tsne * 100)}% of each ${PAGE.item}'s true nearest neighbors. Distances between far-apart clusters mean little.`,
   pca: `A direct projection (PCA): ${data.dims} dimensions cast onto 3. Keeps ${Math.round(data.kept.pca * 100)}% of true nearest neighbors, so it looks messier.`,
@@ -232,7 +233,7 @@ function element(tag, properties = {}, children = []) {
   return node;
 }
 
-$('#sub').textContent = `${COUNT} ${PAGE.items} placed by meaning. ${PAGE.description}`;
+$('#sub').textContent = `${COUNT} ${PAGE.items} placed by meaning. ${PAGE.description || DESCRIPTION}`;
 
 const legendButtons = data.groups.map((name, g) => {
   const swatch = element('i');

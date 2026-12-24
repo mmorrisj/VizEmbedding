@@ -6,6 +6,7 @@
 //   model, dims, groups, colors, mixed, kept, words   metadata, as in data.json
 //   count, neighborCount                              numbers of points and of neighbours per point
 //   method              'tsne' or 'umap': what made layouts.tsne, the neighbourhood layout
+//   autoGroups          true if embed.py found the groups, false if they came with the data
 //   group               Uint16Array, group index per point
 //   layouts             { tsne, pca }: Float32Array each, x y z per point
 //   neighborIndex       Uint32Array, neighborCount indices per point, nearest first
@@ -33,6 +34,7 @@ function metadataOf(source) {
     mixed: source.mixed ?? groups.map(() => false),
     kept,
     method: source.method ?? 'tsne',
+    autoGroups: source.autoGroups ?? false,
   };
 }
 

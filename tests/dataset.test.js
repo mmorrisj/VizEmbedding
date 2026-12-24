@@ -26,8 +26,8 @@ const JSON_DATA = {
 /** The manifest and buffers a split build would produce for a dataset. */
 function splitOf(dataset) {
   const files = { words: 'words.json', group: 'g.bin', tsne: 't.bin', pca: 'p.bin', neighborIndex: 'i.bin', neighborSimilarity: 's.bin' };
-  const { model, dims, groups, colors, mixed, kept, method, count, neighborCount } = dataset;
-  const manifest = { version: 1, count, neighborCount, model, dims, groups, colors, mixed, kept, method, files };
+  const { model, dims, groups, colors, mixed, kept, method, autoGroups, count, neighborCount } = dataset;
+  const manifest = { version: 1, count, neighborCount, model, dims, groups, colors, mixed, kept, method, autoGroups, files };
   const buffers = {
     group: dataset.group.slice().buffer,
     tsne: dataset.layouts.tsne.slice().buffer,
@@ -61,6 +61,8 @@ test('colors and mixed default when the data predates them', () => {
   assert.deepEqual(dataset.colors, [null, null]);
   assert.deepEqual(dataset.mixed, [false, false]);
   assert.equal(dataset.method, 'tsne');
+  assert.equal(dataset.autoGroups, false);
+  assert.equal(datasetFromJson({ ...JSON_DATA, autoGroups: true }).autoGroups, true);
   assert.equal(datasetFromJson({ ...JSON_DATA, method: 'umap' }).method, 'umap');
   const explicit = datasetFromJson({ ...JSON_DATA, colors: ['#112233', null], mixed: [false, true] });
   assert.deepEqual(explicit.colors, ['#112233', null]);
