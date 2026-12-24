@@ -174,6 +174,7 @@ def test_main_maps_precomputed_embeddings_without_a_model(tmp_path, monkeypatch)
     ["--embeddings", "v.npy", "--labels", "l.csv", "--words", "words.json"],
     ["--embeddings", "v.parquet", "--labels", "l.csv"], ["--embeddings", "v.parquet", "--words", "words.json"],
     ["--embeddings", "v.npy", "--labels", "l.csv", "--label-column", "title"], ["--label-column", "title"],
+    ["--embeddings", "a.npy", "b.npy", "--labels", "l.csv"], ["--embeddings", "a.parquet", "b.npy"],
 ])
 def test_main_rejects_incomplete_or_conflicting_options(argv):
     with pytest.raises(SystemExit):
@@ -245,7 +246,7 @@ def test_load_parquet_reads_every_list_type_across_row_groups(tmp_path, kind):
         "embedding": pa.array(E.tolist(), kind),
         "ignored": list(range(10)),
     }, row_group_size=3)
-    labels, group, groups, loaded = embed.load_parquet(path)
+    labels, group, groups, loaded = embed.load_parquet([path])
     assert labels[:2] == ["item 0", "item 1"] and group == [0, 1, 2, 0, 1] * 2
     assert groups == [embed.Group("b"), embed.Group("Ungrouped", mixed=True), embed.Group("a")]
     assert loaded.dtype == np.float32 and np.array_equal(loaded, E)
@@ -253,16 +254,16 @@ def test_load_parquet_reads_every_list_type_across_row_groups(tmp_path, kind):
 
 def test_load_parquet_uses_the_named_columns(tmp_path):
     path = write_parquet(tmp_path, {"id": [7, 8], "team": ["x", "y"], "group": ["no", "no"], "vec": [[3, 0, 4], [0, 2, 0]]})
-    labels, group, groups, E = embed.load_parquet(path, "id", "team", "vec")
+    labels, group, groups, E = embed.load_parquet([path], "id", "team", "vec")
     assert labels == ["7", "8"] and [g.name for g in groups] == ["x", "y"]
     assert np.allclose(E, [[0.6, 0, 0.8], [0, 1, 0]])
 
 
 def test_load_parquet_without_groups(tmp_path):
     path = write_parquet(tmp_path, {"label": ["a", "b"], "embedding": [[1.0, 0, 0], [0, 1.0, 0]]})
-    assert embed.load_parquet(path)[1:3] == ([0, 0], [embed.Group("Ungrouped", mixed=True)])
+    assert embed.load_parquet([path])[1:3] == ([0, 0], [embed.Group("Ungrouped", mixed=True)])
     with pytest.raises(ValueError, match="no column named team"):
-        embed.load_parquet(path, group_column="team")
+        embed.load_parquet([path], group_column="team")
 
 
 @pytest.mark.parametrize("columns, message", [
@@ -279,7 +280,7 @@ def test_load_parquet_without_groups(tmp_path):
 ])
 def test_load_parquet_rejects_bad_input(tmp_path, columns, message):
     with pytest.raises(ValueError, match=message):
-        embed.load_parquet(write_parquet(tmp_path, columns))
+        embed.load_parquet([write_parquet(tmp_path, columns)])
 
 
 def test_parquet_and_npy_give_the_same_map(tmp_path):
@@ -380,3 +381,47 @@ def test_groups_are_found_only_when_missing_or_asked_for(tmp_path):
     assert json.loads((tmp_path / "o").read_text())["groups"] == ["Ungrouped", "b", "a"]
     embed.main([*args, "--groups", "3"])
     assert len(json.loads((tmp_path / "o").read_text())["groups"]) == 3
+
+
+def write_parts(folder, *parts):
+    folder.mkdir()
+    for i, columns in enumerate(parts):
+        pq.write_table(pa.table(columns), folder / f"part-{i}.parquet")
+    return folder
+
+
+def test_several_parquet_files_give_the_same_map_as_one(tmp_path):
+    E, labels, groups = unit_rows(20, 6).tolist(), [f"item {i}" for i in range(20)], ["b", "a", "c", "a"] * 5
+    columns = {"label": labels, "group": groups, "embedding": E}
+    whole = write_parquet(tmp_path, columns)
+    folder = write_parts(tmp_path / "parts", *({k: v[a:b] for k, v in columns.items()} for a, b in [(0, 7), (7, 8), (8, 20)]))
+    (folder / "_metadata.parquet").write_text("not data")
+    (folder / "notes.txt").write_text("not data")
+    maps = []
+    for paths in ([whole], [folder], sorted(folder.glob("part-*"))):
+        out = tmp_path / "out.json"
+        embed.main(["--embeddings", *map(str, paths), "--out", str(out), "--k", "4"])
+        maps.append(json.loads(out.read_text(encoding="utf-8")))
+    assert [m.pop("model") for m in maps] == ["items", "parts", "part-0"]
+    assert maps[0] == maps[1] == maps[2] and maps[0]["groups"] == ["b", "a", "c"]
+
+
+def test_load_parquet_accepts_empty_parts_and_parts_without_groups(tmp_path):
+    empty = {"label": pa.array([], pa.string()), "embedding": pa.array([], pa.list_(pa.float32()))}
+    folder = write_parts(tmp_path / "parts", empty, {"label": ["a"], "embedding": [[1.0, 0, 0]]},
+                         {"label": ["b"], "group": ["g"], "embedding": [[0, 1.0, 0]]})
+    labels, group, groups, E = embed.load_parquet(embed.parquet_files([folder]))
+    assert labels == ["a", "b"] and group == [0, 1] and [g.name for g in groups] == ["Ungrouped", "g"]
+    assert np.array_equal(E, np.eye(3)[:2])
+
+
+def test_several_parquet_files_must_fit_together(tmp_path):
+    folder = write_parts(tmp_path / "parts", {"label": ["a"], "embedding": [[1.0, 0, 0]]},
+                         {"label": ["b"], "embedding": [[1.0, 0, 0, 0]]})
+    with pytest.raises(ValueError, match="part-1.parquet: embeddings have 4 dimensions, but earlier files have 3"):
+        embed.load_parquet(embed.parquet_files([folder]))
+    with pytest.raises(ValueError, match="more than once"):
+        embed.parquet_files([folder, folder / "part-0.parquet"])
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(ValueError, match="no Parquet files"):
+        embed.parquet_files([tmp_path / "empty"])

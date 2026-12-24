@@ -2,7 +2,7 @@
 
 Usage: python embed.py [--words words.json] [--out data.json] [--model NAME] [--k 8] [--layout auto]
        python embed.py --embeddings vectors.npy --labels labels.csv [--out data.json] [--model NAME] [--k 8]
-       python embed.py --embeddings items.parquet [--label-column label] [--group-column group]
+       python embed.py --embeddings items.parquet [more.parquet ...] [--label-column label] [--group-column group]
                        [--embedding-column embedding]
 """
 from __future__ import annotations
@@ -43,6 +43,7 @@ GROUP_SEED = 7
 GROUP_NAME_LENGTH = 40
 GROUP_KEYS = {"words", "color", "mixed"}
 UNGROUPED = "Ungrouped"  # group for labels without one
+PARQUET_SUFFIXES = (".parquet", ".pq")
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -139,15 +140,60 @@ def to_unit_rows(E: np.ndarray, path: str | Path) -> np.ndarray:
     return E if np.allclose(norms, 1) else E / norms
 
 
+def parquet_files(paths: list[str]) -> list[Path]:
+    """List the Parquet files named by `paths`, replacing each folder with the files directly inside it."""
+    files: list[Path] = []
+    for path in map(Path, paths):
+        if not path.is_dir():
+            files.append(path)
+            continue
+        # Names starting with . or _ are bookkeeping files left by macOS, Spark and similar.
+        inside = sorted(p for p in path.iterdir() if p.suffix.lower() in PARQUET_SUFFIXES and p.name[0] not in "._")
+        if not inside:
+            raise ValueError(f"{path}: no Parquet files in this folder")
+        files.extend(inside)
+    repeated = [str(p) for p, n in Counter(p.resolve() for p in files).items() if n > 1]
+    if repeated:
+        raise ValueError(f"given more than once: {', '.join(repeated)}")
+    return files
+
+
 def load_parquet(
-    path: str | Path, label_column: str = "label", group_column: str | None = None, embedding_column: str = "embedding"
+    paths: list[str] | list[Path], label_column: str = "label", group_column: str | None = None,
+    embedding_column: str = "embedding",
 ) -> tuple[list[str], list[int], list[Group], np.ndarray]:
-    """Read labels, groups and embeddings from one Parquet file, one item per row.
+    """Read labels, groups and embeddings from Parquet files, one item per row, in the order given.
 
     Returns (labels, group index per label, groups, embeddings), as load_labels and load_embeddings
-    do. With no group_column, a column called "group" is used if there is one.
+    do. With no group_column, a column called "group" is used in the files that have one.
     """
     import pyarrow.parquet as pq  # only needed here
+
+    labels: list[str] = []
+    names: list[str] = []
+    E = None
+    total = sum(pq.read_metadata(path).num_rows for path in paths)
+    for path in paths:
+        part_labels, part_names, part = read_parquet_file(path, label_column, group_column, embedding_column)
+        if not part_labels:
+            continue
+        if E is None:  # filled file by file, so the vectors are never all held twice
+            E = np.empty((total, part.shape[1]), dtype=np.float32)
+        if part.shape[1] != E.shape[1]:
+            raise ValueError(f"{path}: embeddings have {part.shape[1]} dimensions, but earlier files have {E.shape[1]}")
+        E[len(labels):len(labels) + len(part)] = part
+        labels += part_labels
+        names += part_names
+    if E is None:
+        raise ValueError(f"{', '.join(map(str, paths))}: has no rows")
+    return labels, *number_groups(names), E
+
+
+def read_parquet_file(
+    path: str | Path, label_column: str, group_column: str | None, embedding_column: str
+) -> tuple[list[str], list[str], np.ndarray | None]:
+    """Read one file for load_parquet; return (labels, group names, embeddings), or no embeddings if it is empty."""
+    import pyarrow.parquet as pq
 
     with pq.ParquetFile(path) as file:
         available = file.schema_arrow.names
@@ -159,7 +205,7 @@ def load_parquet(
             raise ValueError(f"{path}: no column named {', '.join(missing)}; it has: {', '.join(available)}")
         table = file.read(columns=list(dict.fromkeys(columns)))
     if not len(table):
-        raise ValueError(f"{path}: has no rows")
+        return [], [], None
 
     def text(column: str) -> list[str]:
         return ["" if value is None else str(value).strip() for value in table[column].to_pylist()]
@@ -167,8 +213,8 @@ def load_parquet(
     labels = text(label_column)
     if "" in labels:
         raise ValueError(f"{path}: empty {label_column} in row {labels.index('')} (counting from 0)")
-    group, groups = number_groups(text(group_column) if group_column else [""] * len(labels))
-    return labels, group, groups, to_unit_rows(vectors_from_arrow(table[embedding_column], path), path)
+    names = text(group_column) if group_column else [""] * len(labels)
+    return labels, names, to_unit_rows(vectors_from_arrow(table[embedding_column], path), path)
 
 
 def vectors_from_arrow(column: pa.ChunkedArray, path: str | Path) -> np.ndarray:
@@ -408,15 +454,16 @@ def report(payload: dict, E: np.ndarray, pca_variance: float, nn_idx: np.ndarray
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--words", help="JSON file mapping group names to word lists (default: words.json)")
-    parser.add_argument("--embeddings", help="use these embeddings instead of a model: a .npy file with "
-                                             "--labels, or a .parquet file that also holds the labels")
+    parser.add_argument("--embeddings", nargs="+", metavar="PATH",
+                        help="use these embeddings instead of a model: a .npy file with --labels, or one or more "
+                             ".parquet files, or folders of them, that also hold the labels")
     parser.add_argument("--labels", help="CSV for .npy --embeddings, in the same row order: label and optional group columns")
     parser.add_argument("--label-column", help="Parquet column with the labels (default: label)")
     parser.add_argument("--group-column", help="Parquet column with the groups (default: group, if there is one)")
     parser.add_argument("--embedding-column", help="Parquet column with the vectors (default: embedding)")
     parser.add_argument("--out", default="data.json", help="where to write the page data")
     parser.add_argument("--model", help="sentence-transformers model name; with --embeddings, just the name to record "
-                                        f"(default: {DEFAULT_MODEL}, or the embeddings file's name)")
+                                        f"(default: {DEFAULT_MODEL}, or the name of the first embeddings file or folder)")
     parser.add_argument("--k", type=int, default=DEFAULT_K, help="nearest neighbours to store per word")
     parser.add_argument("--layout", choices=["auto", "tsne", "umap"], default="auto",
                         help=f"neighbourhood layout; auto is t-SNE up to {TSNE_MAX_POINTS} points, then UMAP")
@@ -428,7 +475,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.groups is not None and args.groups < 0:
         parser.error("--groups cannot be negative")
-    parquet = bool(args.embeddings) and Path(args.embeddings).suffix.lower() in (".parquet", ".pq")
+    are_parquet = [Path(p).is_dir() or Path(p).suffix.lower() in PARQUET_SUFFIXES for p in args.embeddings or []]
+    parquet = any(are_parquet)
+    if len(are_parquet) > 1 and not all(are_parquet):
+        parser.error("only .parquet files, or folders of them, can be given together in --embeddings")
     columns = {name: value for name in ("label_column", "group_column", "embedding_column")
                if (value := getattr(args, name)) is not None}
     if parquet and args.labels:
@@ -441,12 +491,13 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--words cannot be combined with --embeddings; the names come with the embeddings")
 
     if parquet:
-        model = args.model or Path(args.embeddings).stem
-        words, group, groups, E = load_parquet(args.embeddings, **columns)
+        first = Path(args.embeddings[0])
+        model = args.model or (first.resolve().name if first.is_dir() else first.stem)
+        words, group, groups, E = load_parquet(parquet_files(args.embeddings), **columns)
     elif args.embeddings:
-        model = args.model or Path(args.embeddings).stem
+        model = args.model or Path(args.embeddings[0]).stem
         words, group, groups = load_labels(args.labels)
-        E = load_embeddings(args.embeddings, len(words))
+        E = load_embeddings(args.embeddings[0], len(words))
     else:
         model = args.model or DEFAULT_MODEL
         words, group, groups = load_groups(args.words or "words.json")

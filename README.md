@@ -42,22 +42,30 @@ The first run downloads the model if it isn't already cached.
 ## Use your own embeddings
 
 If you already have embeddings, from any model and of anything, skip the model step. They can be in
-a Parquet file, or in a NumPy file with a CSV of labels.
+Parquet files, or in a NumPy file with a CSV of labels.
 
-### From a Parquet file
+### From Parquet files
 
 ```
 python embed.py --embeddings items.parquet
 python build.py
 ```
 
-The file has one row per item, with these columns. Any others are ignored.
+Each file has one row per item, with these columns. Any others are ignored.
 
 | Column | Holds | If yours has another name |
 |---|---|---|
 | `label` | The item's name | `--label-column title` |
 | `embedding` | A list of numbers, the same length in every row | `--embedding-column vector` |
 | `group` (optional) | Sets the color; see below if you have none | `--group-column team` |
+
+If your data is split into parts, list the files or give the folder that holds them. A folder means
+every Parquet file directly inside it, so check that it doesn't also hold, say, a test set.
+
+```
+python embed.py --embeddings part-1.parquet part-2.parquet
+python embed.py --embeddings parts/
+```
 
 ### From NumPy and CSV files
 
