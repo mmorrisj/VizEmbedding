@@ -289,3 +289,49 @@ def test_parquet_and_npy_give_the_same_map(tmp_path):
     out = tmp_path / "parquet.json"
     embed.main(["--embeddings", str(path), "--out", str(out), "--k", "4", "--model", "m"])
     assert json.loads(out.read_text(encoding="utf-8")) == expected
+
+
+@pytest.mark.parametrize("n, k", [(12, 11), (400, 8)])  # every other point, and a normal case
+def test_approximate_neighbors_agrees_with_exact_search(n, k):
+    E = unit_rows(n, 8).astype(np.float32)
+    idx, sim = embed.approximate_neighbors(E, k)
+    assert idx.shape == sim.shape == (n, k)
+    assert all(i not in row and len(set(row)) == k for i, row in enumerate(idx.tolist()))
+    assert (np.diff(sim, axis=1) <= 0).all()
+    assert np.allclose(sim, np.einsum("ij,ikj->ik", E, E[idx]), atol=1e-6)
+    assert embed.estimate_recall(E, idx) > 0.95
+    assert np.array_equal(embed.approximate_neighbors(E, k)[0], idx)
+
+
+def test_approximate_neighbors_repairs_rows_the_search_left_short(monkeypatch):
+    E = unit_rows(40, 5).astype(np.float32)
+    exact, _ = embed.nearest_neighbors(E, 4)
+
+    class Stub:
+        def __init__(self, data, **options):
+            graph = np.column_stack([np.arange(40), exact])
+            graph[3, 2:] = -1  # nothing found beyond the first neighbour
+            graph[5] = [exact[5, 0], exact[5, 1], exact[5, 2], exact[5, 3], 5]  # itself, but not first
+            self.neighbor_graph = graph, None
+
+    monkeypatch.setattr("pynndescent.NNDescent", Stub)
+    assert np.array_equal(embed.approximate_neighbors(E, 4)[0], exact)
+
+
+def test_estimate_recall_counts_missing_neighbours():
+    E = unit_rows(50, 5)
+    idx, _ = embed.nearest_neighbors(E, 4)
+    assert embed.estimate_recall(E, idx) == 1
+    idx[:, 0] = np.arange(50)  # a point is never its own neighbour, so one in four is now wrong
+    assert embed.estimate_recall(E, idx) == 0.75
+
+
+def test_auto_search_is_approximate_only_above_the_limit(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(embed, "EXACT_MAX_POINTS", 20)
+    monkeypatch.setattr(embed, "approximate_neighbors", lambda E, k: calls.append(len(E)) or embed.nearest_neighbors(E, k))
+    run_main(tmp_path, 20)
+    run_main(tmp_path, 21)
+    run_main(tmp_path, 22, "--search", "exact")
+    run_main(tmp_path, 19, "--search", "approximate")
+    assert calls == [21, 19]

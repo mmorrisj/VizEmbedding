@@ -45,6 +45,8 @@ const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
 const PANEL_SPACE = 302; // px the panel takes on the left of a wide screen
 const MAX_WORD_LABELS = 70;
 const MAX_WORD_LABELS_FOCUSED = 60;
+const MAX_SUGGESTIONS = 1000; // search suggestions offered at once
+const MAX_LISTED = 5000; // buttons in the "All … as a list" section, shared equally between groups
 
 const LAYOUT_NOTES = {
   tsne: `Arranged by ${data.method === 'umap' ? 'UMAP' : 't-SNE'} so close ${PAGE.items} stay close. Keeps ${Math.round(data.kept.tsne * 100)}% of each ${PAGE.item}'s true nearest neighbors. Distances between far-apart clusters mean little.`,
@@ -307,7 +309,18 @@ $('#lnote').textContent = LAYOUT_NOTES.tsne;
 
 // Search: an exact match selects as you type or pick; Enter also accepts a prefix.
 const searchBox = $('#q');
-$('#dl').append(...data.words.map((word) => element('option', { value: word })));
+/** Offer the first items containing the typed text. Small maps offer every item once and let the browser filter. */
+function updateSuggestions() {
+  const query = searchBox.value.trim().toLowerCase();
+  const options = [];
+  for (let i = 0; i < COUNT && options.length < MAX_SUGGESTIONS; i++) {
+    if (data.words[i].toLowerCase().includes(query)) options.push(element('option', { value: data.words[i] }));
+  }
+  $('#dl').replaceChildren(...options);
+}
+updateSuggestions();
+if (COUNT > MAX_SUGGESTIONS) searchBox.addEventListener('input', updateSuggestions);
+
 function search(event) {
   const query = searchBox.value.trim().toLowerCase();
   if (!query) return;
@@ -327,14 +340,19 @@ searchBox.addEventListener('keydown', (event) => {
 });
 
 // The "All … as a list" section: a keyboard-friendly alternative to clicking points.
+// Large maps list only the first items of each group, because every item is a page element.
+const listedPerGroup = COUNT > MAX_LISTED ? Math.ceil(MAX_LISTED / data.groups.length) : COUNT;
+const members = data.groups.map(() => []);
+data.group.forEach((g, i) => members[g].push(i));
 data.groups.forEach((name, g) => {
   $('#all').append(element('h3', { textContent: name }));
-  data.words.forEach((word, i) => {
-    if (data.group[i] !== g) return;
-    const button = element('button', { textContent: word });
+  for (const i of members[g].slice(0, listedPerGroup)) {
+    const button = element('button', { textContent: data.words[i] });
     button.onclick = () => select(i);
     $('#all').append(button);
-  });
+  }
+  const unlisted = members[g].length - listedPerGroup;
+  if (unlisted > 0) $('#all').append(element('p', { textContent: `${unlisted} more not listed. Use search to find them.` }));
 });
 
 // ----------------------------------------------------- projection & picking
