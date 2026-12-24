@@ -28,7 +28,7 @@ jobs:
       # The tests use synthetic vectors, so skip sentence-transformers and its multi-gigabyte
       # torch download. requirements.txt is used as a constraints file to keep its exact pins.
       - name: Install test dependencies
-        run: pip install -c requirements.txt numpy scikit-learn umap-learn pytest
+        run: pip install -c requirements.txt numpy scikit-learn umap-learn pyarrow pytest
       - name: Run pytest
         run: pytest
 

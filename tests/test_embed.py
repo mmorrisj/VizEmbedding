@@ -2,6 +2,8 @@
 import json
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 import embed
@@ -170,6 +172,8 @@ def test_main_maps_precomputed_embeddings_without_a_model(tmp_path, monkeypatch)
 @pytest.mark.parametrize("argv", [
     ["--embeddings", "v.npy"], ["--labels", "l.csv"],
     ["--embeddings", "v.npy", "--labels", "l.csv", "--words", "words.json"],
+    ["--embeddings", "v.parquet", "--labels", "l.csv"], ["--embeddings", "v.parquet", "--words", "words.json"],
+    ["--embeddings", "v.npy", "--labels", "l.csv", "--label-column", "title"], ["--label-column", "title"],
 ])
 def test_main_rejects_incomplete_or_conflicting_options(argv):
     with pytest.raises(SystemExit):
@@ -222,3 +226,66 @@ def test_auto_layout_switches_to_umap_above_the_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(embed, "layout_umap", lambda E, idx, sim: E[:, :3])
     assert run_main(tmp_path, 20)["method"] == "tsne"
     assert run_main(tmp_path, 21)["method"] == "umap"
+
+
+def write_parquet(tmp_path, columns, **options):
+    p = tmp_path / "items.parquet"
+    pq.write_table(pa.table(columns), p, **options)
+    return p
+
+
+@pytest.mark.parametrize("kind", [
+    pa.list_(pa.float32()), pa.list_(pa.float64()), pa.large_list(pa.float32()), pa.list_(pa.float32(), 4),
+])
+def test_load_parquet_reads_every_list_type_across_row_groups(tmp_path, kind):
+    E = unit_rows(10, 4).astype(np.float32)
+    path = write_parquet(tmp_path, {
+        "label": [f"item {i}" for i in range(10)],
+        "group": pa.array(["b", None, "a", "b", " "] * 2).dictionary_encode(),
+        "embedding": pa.array(E.tolist(), kind),
+        "ignored": list(range(10)),
+    }, row_group_size=3)
+    labels, group, groups, loaded = embed.load_parquet(path)
+    assert labels[:2] == ["item 0", "item 1"] and group == [0, 1, 2, 0, 1] * 2
+    assert groups == [embed.Group("b"), embed.Group("Ungrouped", mixed=True), embed.Group("a")]
+    assert loaded.dtype == np.float32 and np.array_equal(loaded, E)
+
+
+def test_load_parquet_uses_the_named_columns(tmp_path):
+    path = write_parquet(tmp_path, {"id": [7, 8], "team": ["x", "y"], "group": ["no", "no"], "vec": [[3, 0, 4], [0, 2, 0]]})
+    labels, group, groups, E = embed.load_parquet(path, "id", "team", "vec")
+    assert labels == ["7", "8"] and [g.name for g in groups] == ["x", "y"]
+    assert np.allclose(E, [[0.6, 0, 0.8], [0, 1, 0]])
+
+
+def test_load_parquet_without_groups(tmp_path):
+    path = write_parquet(tmp_path, {"label": ["a", "b"], "embedding": [[1.0, 0, 0], [0, 1.0, 0]]})
+    assert embed.load_parquet(path)[1:3] == ([0, 0], [embed.Group("Ungrouped", mixed=True)])
+    with pytest.raises(ValueError, match="no column named team"):
+        embed.load_parquet(path, group_column="team")
+
+
+@pytest.mark.parametrize("columns, message", [
+    ({"name": ["a"], "embedding": [[1.0, 0, 0]]}, "no column named label; it has: name, embedding"),
+    ({"label": ["a", None], "embedding": [[1.0, 0, 0]] * 2}, "empty label in row 1"),
+    ({"label": ["a"], "embedding": ["[1, 0, 0]"]}, "list of numbers"),
+    ({"label": ["a"], "embedding": [["1", "0", "0"]]}, "list of numbers"),
+    ({"label": ["a", "b"], "embedding": [[1.0, 0, 0], None]}, "1 rows have no embedding"),
+    ({"label": ["a", "b"], "embedding": [[1.0, 0, 0], [1.0, 0]]}, "same length"),
+    ({"label": ["a"], "embedding": [[1.0, None, 0]]}, "missing values"),
+    ({"label": ["a"], "embedding": [[1.0, 0]]}, "at least 3 dimensions"),
+    ({"label": ["a", "b"], "embedding": [[1.0, 0, 0], [0.0, 0, 0]]}, "row 1 .* all zeros"),
+    ({"label": pa.array([], pa.string()), "embedding": pa.array([], pa.list_(pa.float32()))}, "no rows"),
+])
+def test_load_parquet_rejects_bad_input(tmp_path, columns, message):
+    with pytest.raises(ValueError, match=message):
+        embed.load_parquet(write_parquet(tmp_path, columns))
+
+
+def test_parquet_and_npy_give_the_same_map(tmp_path):
+    E = unit_rows(20, 6)
+    expected = run_main(tmp_path, 20, "--model", "m")
+    path = write_parquet(tmp_path, {"label": [f"item {i}" for i in range(20)], "embedding": E.tolist()})
+    out = tmp_path / "parquet.json"
+    embed.main(["--embeddings", str(path), "--out", str(out), "--k", "4", "--model", "m"])
+    assert json.loads(out.read_text(encoding="utf-8")) == expected

@@ -2,6 +2,8 @@
 
 Usage: python embed.py [--words words.json] [--out data.json] [--model NAME] [--k 8] [--layout auto]
        python embed.py --embeddings vectors.npy --labels labels.csv [--out data.json] [--model NAME] [--k 8]
+       python embed.py --embeddings items.parquet [--label-column label] [--group-column group]
+                       [--embedding-column embedding]
 """
 from __future__ import annotations
 
@@ -13,11 +15,15 @@ import warnings
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 from sklearn.neighbors import NearestNeighbors
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 DEFAULT_K = 8
@@ -75,15 +81,20 @@ def load_groups(path: str | Path) -> tuple[list[str], list[int], list[Group]]:
     return words, group, groups
 
 
+def number_groups(names: list[str]) -> tuple[list[int], list[Group]]:
+    """Number groups in order of first appearance. A blank name means the mixed "Ungrouped" group."""
+    index: dict[str, int] = {}
+    group = [index.setdefault(name.strip() or UNGROUPED, len(index)) for name in names]
+    return group, [Group(name, mixed=name == UNGROUPED) for name in index]
+
+
 def load_labels(path: str | Path) -> tuple[list[str], list[int], list[Group]]:
     """Read a CSV with a `label` column and an optional `group` column, one row per embedding.
 
-    Returns the same shape as load_groups. Groups are numbered in order of first appearance; rows
-    without a group go in a mixed "Ungrouped" one. Unlike words, labels may repeat.
+    Returns the same shape as load_groups. Unlike words, labels may repeat.
     """
     labels: list[str] = []
-    group: list[int] = []
-    index: dict[str, int] = {}
+    names: list[str] = []
     with open(path, encoding="utf-8-sig", newline="") as f:  # -sig: Excel writes a BOM
         reader = csv.DictReader(f)
         if "label" not in (reader.fieldnames or []):
@@ -92,10 +103,9 @@ def load_labels(path: str | Path) -> tuple[list[str], list[int], list[Group]]:
             label = (row["label"] or "").strip()
             if not label:
                 raise ValueError(f"{path}: empty label on line {reader.line_num}")
-            name = (row.get("group") or "").strip() or UNGROUPED
             labels.append(label)
-            group.append(index.setdefault(name, len(index)))
-    return labels, group, [Group(name, mixed=name == UNGROUPED) for name in index]
+            names.append(row.get("group") or "")
+    return labels, *number_groups(names)
 
 
 def load_embeddings(path: str | Path, count: int) -> np.ndarray:
@@ -105,6 +115,11 @@ def load_embeddings(path: str | Path, count: int) -> np.ndarray:
         raise ValueError(f"{path}: expected a .npy file holding a 2D array of real numbers")
     if len(E) != count:
         raise ValueError(f"{path}: has {len(E)} rows but there are {count} labels")
+    return to_unit_rows(E, path)
+
+
+def to_unit_rows(E: np.ndarray, path: str | Path) -> np.ndarray:
+    """Return E as unit-length float32 rows. `path` is where it came from, for error messages."""
     if E.shape[1] < 3:
         raise ValueError(f"{path}: embeddings need at least 3 dimensions, got {E.shape[1]}")
     E = E.astype(np.float32)
@@ -114,6 +129,63 @@ def load_embeddings(path: str | Path, count: int) -> np.ndarray:
         raise ValueError(f"{path}: row {bad[0]} (counting from 0) is all zeros or not finite; {len(bad)} such rows")
     # Leave unit-length input untouched so that it gives exactly the same map as embedding directly.
     return E if np.allclose(norms, 1) else E / norms
+
+
+def load_parquet(
+    path: str | Path, label_column: str = "label", group_column: str | None = None, embedding_column: str = "embedding"
+) -> tuple[list[str], list[int], list[Group], np.ndarray]:
+    """Read labels, groups and embeddings from one Parquet file, one item per row.
+
+    Returns (labels, group index per label, groups, embeddings), as load_labels and load_embeddings
+    do. With no group_column, a column called "group" is used if there is one.
+    """
+    import pyarrow.parquet as pq  # only needed here
+
+    with pq.ParquetFile(path) as file:
+        available = file.schema_arrow.names
+        if group_column is None and "group" in available:
+            group_column = "group"
+        columns = [c for c in (label_column, group_column, embedding_column) if c is not None]
+        missing = [c for c in columns if c not in available]
+        if missing:
+            raise ValueError(f"{path}: no column named {', '.join(missing)}; it has: {', '.join(available)}")
+        table = file.read(columns=list(dict.fromkeys(columns)))
+    if not len(table):
+        raise ValueError(f"{path}: has no rows")
+
+    def text(column: str) -> list[str]:
+        return ["" if value is None else str(value).strip() for value in table[column].to_pylist()]
+
+    labels = text(label_column)
+    if "" in labels:
+        raise ValueError(f"{path}: empty {label_column} in row {labels.index('')} (counting from 0)")
+    group, groups = number_groups(text(group_column) if group_column else [""] * len(labels))
+    return labels, group, groups, to_unit_rows(vectors_from_arrow(table[embedding_column], path), path)
+
+
+def vectors_from_arrow(column: pa.ChunkedArray, path: str | Path) -> np.ndarray:
+    """Turn a Parquet column holding one list of numbers per row into a 2D float32 array."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    kind = column.type
+    is_list = pa.types.is_list(kind) or pa.types.is_large_list(kind) or pa.types.is_fixed_size_list(kind)
+    if not is_list or not (pa.types.is_floating(kind.value_type) or pa.types.is_integer(kind.value_type)):
+        raise ValueError(f"{path}: the embedding column must hold a list of numbers in each row, not {kind}")
+    if column.null_count:
+        raise ValueError(f"{path}: {column.null_count} rows have no embedding")
+    sizes = pc.unique(pc.list_value_length(column)).to_pylist()
+    if len(sizes) > 1:
+        raise ValueError(f"{path}: embeddings must all be the same length, found lengths {sorted(sizes)[:5]}")
+    E = np.empty((len(column), sizes[0]), dtype=np.float32)
+    start = 0
+    for chunk in column.chunks:  # copied piece by piece, so the whole column is never held twice
+        values = chunk.flatten()
+        if values.null_count:
+            raise ValueError(f"{path}: some embeddings contain missing values")
+        E[start:start + len(chunk)] = values.to_numpy(zero_copy_only=False).reshape(len(chunk), sizes[0])
+        start += len(chunk)
+    return E
 
 
 def embed_words(words: list[str], model: str = DEFAULT_MODEL) -> np.ndarray:
@@ -237,21 +309,35 @@ def report(payload: dict, E: np.ndarray, pca_variance: float, nn_idx: np.ndarray
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--words", help="JSON file mapping group names to word lists (default: words.json)")
-    parser.add_argument("--embeddings", help="use these embeddings instead of a model: .npy, one row per label")
-    parser.add_argument("--labels", help="CSV for --embeddings, in the same row order: label and optional group columns")
+    parser.add_argument("--embeddings", help="use these embeddings instead of a model: a .npy file with "
+                                             "--labels, or a .parquet file that also holds the labels")
+    parser.add_argument("--labels", help="CSV for .npy --embeddings, in the same row order: label and optional group columns")
+    parser.add_argument("--label-column", help="Parquet column with the labels (default: label)")
+    parser.add_argument("--group-column", help="Parquet column with the groups (default: group, if there is one)")
+    parser.add_argument("--embedding-column", help="Parquet column with the vectors (default: embedding)")
     parser.add_argument("--out", default="data.json", help="where to write the page data")
     parser.add_argument("--model", help="sentence-transformers model name; with --embeddings, just the name to record "
-                                        f"(default: {DEFAULT_MODEL}, or the .npy file's name)")
+                                        f"(default: {DEFAULT_MODEL}, or the embeddings file's name)")
     parser.add_argument("--k", type=int, default=DEFAULT_K, help="nearest neighbours to store per word")
     parser.add_argument("--layout", choices=["auto", "tsne", "umap"], default="auto",
                         help=f"neighbourhood layout; auto is t-SNE up to {TSNE_MAX_POINTS} points, then UMAP")
     args = parser.parse_args(argv)
-    if bool(args.embeddings) != bool(args.labels):
-        parser.error("--embeddings and --labels must be used together")
+    parquet = bool(args.embeddings) and Path(args.embeddings).suffix.lower() in (".parquet", ".pq")
+    columns = {name: value for name in ("label_column", "group_column", "embedding_column")
+               if (value := getattr(args, name)) is not None}
+    if parquet and args.labels:
+        parser.error("--labels is not used with a Parquet file, which holds its own labels; see --label-column")
+    if columns and not parquet:
+        parser.error("--label-column, --group-column and --embedding-column need a .parquet file in --embeddings")
+    if not parquet and bool(args.embeddings) != bool(args.labels):
+        parser.error("--embeddings and --labels must be used together, unless the embeddings are a .parquet file")
     if args.embeddings and args.words:
-        parser.error("--words cannot be combined with --embeddings; put the names in the --labels file")
+        parser.error("--words cannot be combined with --embeddings; the names come with the embeddings")
 
-    if args.embeddings:
+    if parquet:
+        model = args.model or Path(args.embeddings).stem
+        words, group, groups, E = load_parquet(args.embeddings, **columns)
+    elif args.embeddings:
         model = args.model or Path(args.embeddings).stem
         words, group, groups = load_labels(args.labels)
         E = load_embeddings(args.embeddings, len(words))

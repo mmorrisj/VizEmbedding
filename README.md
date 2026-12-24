@@ -41,7 +41,25 @@ The first run downloads the model if it isn't already cached.
 
 ## Use your own embeddings
 
-If you already have embeddings, from any model and of anything, skip the model step:
+If you already have embeddings, from any model and of anything, skip the model step. They can be in
+a Parquet file, or in a NumPy file with a CSV of labels.
+
+### From a Parquet file
+
+```
+python embed.py --embeddings items.parquet
+python build.py
+```
+
+The file has one row per item, with these columns. Any others are ignored.
+
+| Column | Holds | If yours has another name |
+|---|---|---|
+| `label` | The item's name | `--label-column title` |
+| `embedding` | A list of numbers, the same length in every row | `--embedding-column vector` |
+| `group` (optional) | Sets the color; items without one are drawn grey | `--group-column team` |
+
+### From NumPy and CSV files
 
 ```
 python embed.py --embeddings vectors.npy --labels labels.csv
@@ -57,6 +75,8 @@ label,group
 Refund not received,Billing
 App crashes on login,Bugs
 ```
+
+### Either way
 
 Rows are scaled to unit length, because similarity is measured as the cosine. This overwrites
 `data.json`; use `--out` to write elsewhere.
