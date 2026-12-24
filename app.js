@@ -38,7 +38,8 @@ const FLY_DISTANCE = 48; // camera distance from a word after flying to it
 const FLY_MS = 900;
 const MORPH_MS = 1100;
 
-const POINT = pointSizing(COUNT);
+const PIXEL_RATIO = Math.min(devicePixelRatio, 2);
+const POINT = pointSizing(COUNT, PIXEL_RATIO);
 const DIM_ALPHA = 0.13;
 
 const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
@@ -79,7 +80,7 @@ let height = 0;
 // -------------------------------------------------------------------- scene
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(PIXEL_RATIO);
 document.body.prepend(renderer.domElement);
 const canvas = renderer.domElement;
 

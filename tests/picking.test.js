@@ -6,7 +6,7 @@ import { drawnRadius, pickPoint, pointSizing } from '../picking.js';
 
 const POINT_SCALE = 1000;
 const PIXEL_RATIO = 1;
-const { minPixels, minHitRadius } = pointSizing(1); // full-size points
+const { minPixels, minHitRadius } = pointSizing(1, PIXEL_RATIO); // full-size points
 
 /**
  * Build a pickPoint view from readable point specs.
@@ -37,14 +37,16 @@ const DIM = 0.13;
 
 test('maps of up to 300 points are drawn at full size', () => {
   const full = { size: 2, activeSize: 3.2, minPixels: 5, minHitRadius: 5 };
-  for (const count of [0, 1, 278, 300]) assert.deepEqual(pointSizing(count), full);
+  for (const count of [0, 1, 278, 300]) {
+    for (const pixelRatio of [1, 2]) assert.deepEqual(pointSizing(count, pixelRatio), full);
+  }
 });
 
 test('larger maps get smaller points, with floors and a selected point that stands out', () => {
-  assert.equal(pointSizing(1200).size, 1);
-  let previous = pointSizing(300);
+  assert.ok(Math.abs(pointSizing(300 * 32, 1).size - 0.5) < 1e-9); // 32 ** 0.4 is 4
+  let previous = pointSizing(300, 1);
   for (const count of [301, 5000, 50000, 1e6]) {
-    const sizing = pointSizing(count);
+    const sizing = pointSizing(count, 1);
     assert.ok(sizing.size < previous.size);
     assert.ok(sizing.activeSize / sizing.size > previous.activeSize / previous.size);
     assert.ok(sizing.minPixels >= 2 && sizing.minHitRadius >= 2);
@@ -52,9 +54,16 @@ test('larger maps get smaller points, with floors and a selected point that stan
   }
 });
 
+test('the smallest point is 2 CSS px wide whatever the screen density', () => {
+  for (const pixelRatio of [1, 1.5, 2]) {
+    const { size, minPixels } = pointSizing(1e6, pixelRatio);
+    assert.equal(drawnRadius(size, 1, 1e6, pixelRatio, minPixels), 1);
+  }
+});
+
 test('in a dense map the point under the pointer wins over a front one just beside it', () => {
   const points = [{ x: 100, y: 100, radius: 1, depth: 200 }, { x: 104, y: 100, radius: 1, depth: 50 }];
-  assert.equal(pickPoint({ ...viewOf(points), ...pointSizing(50000) }, 100, 100), 0);
+  assert.equal(pickPoint({ ...viewOf(points), ...pointSizing(50000, PIXEL_RATIO) }, 100, 100), 0);
 });
 
 test('drawnRadius follows size / depth and halves the diameter', () => {
