@@ -1,6 +1,7 @@
-# The first three are pinned exactly: the t-SNE and UMAP layouts can change between versions.
+# Those with == are pinned because the map can change between versions.
 numpy==2.5.5
 scikit-learn==1.10.0
 umap-learn==0.6.1
+pynndescent==0.8.2
 pyarrow>=16,<28
 sentence-transformers>=2.2,<7

@@ -33,6 +33,9 @@ TSNE_SEED = 7
 TSNE_MAX_POINTS = 5000  # above this, --layout auto uses UMAP, which is far faster
 UMAP_NEIGHBORS = 15  # counts the point itself
 UMAP_SEED = 7
+EXACT_MAX_POINTS = 50_000  # above this, --search auto uses the approximate search
+ANN_CANDIDATES = 30  # neighbours the approximate search tracks per point; more is slower but finds more
+ANN_SEED = 7
 GROUP_KEYS = {"words", "color", "mixed"}
 UNGROUPED = "Ungrouped"  # group for labels without one
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -195,26 +198,71 @@ def embed_words(words: list[str], model: str = DEFAULT_MODEL) -> np.ndarray:
     return SentenceTransformer(model, device="cpu").encode(words, normalize_embeddings=True)
 
 
+def exact_neighbors_of(rows: np.ndarray, E: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Compare the given rows with every row; return (indices, similarities) of each one's k nearest others."""
+    S = E[rows] @ E.T
+    S[np.arange(len(rows)), rows] = -np.inf  # a point is not its own neighbour
+    top = np.sort(np.argpartition(S, len(E) - k, axis=1)[:, len(E) - k:], axis=1)
+    sim = np.take_along_axis(S, top, axis=1)
+    order = np.argsort(-sim, axis=1, kind="stable")
+    return np.take_along_axis(top, order, axis=1), np.take_along_axis(sim, order, axis=1)
+
+
+def check_k(k: int, n: int) -> None:
+    if not 0 < k < n:
+        raise ValueError(f"k must be between 1 and {n - 1}, got {k}")
+
+
 def nearest_neighbors(E: np.ndarray, k: int, block: int = 1024) -> tuple[np.ndarray, np.ndarray]:
     """Return (indices, cosine similarities) of each row's k nearest other rows, nearest first.
 
     The search is exact. It compares a block of rows at a time, so memory grows with N, not N squared.
     """
     n = len(E)
-    if not 0 < k < n:
-        raise ValueError(f"k must be between 1 and {n - 1}, got {k}")
+    check_k(k, n)
     idx = np.empty((n, k), dtype=np.int64)
     sim = np.empty((n, k), dtype=E.dtype)
     for start in range(0, n, block):
-        S = E[start:start + block] @ E.T
-        rows = np.arange(len(S))
-        S[rows, start + rows] = -np.inf  # a point is not its own neighbour
-        top = np.sort(np.argpartition(S, n - k, axis=1)[:, n - k:], axis=1)
-        top_sim = np.take_along_axis(S, top, axis=1)
-        order = np.argsort(-top_sim, axis=1, kind="stable")
-        idx[start:start + len(S)] = np.take_along_axis(top, order, axis=1)
-        sim[start:start + len(S)] = np.take_along_axis(top_sim, order, axis=1)
+        rows = np.arange(start, min(start + block, n))
+        idx[rows], sim[rows] = exact_neighbors_of(rows, E, k)
     return idx, sim
+
+
+def approximate_neighbors(E: np.ndarray, k: int, block: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+    """Like nearest_neighbors, but far faster on large inputs and may miss a few true neighbours.
+
+    The similarities are exact for the neighbours found. E must have unit-length rows.
+    """
+    from pynndescent import NNDescent  # slow import, only needed here
+
+    n = len(E)
+    check_k(k, n)
+    # Searching for more than k improves accuracy. The result usually lists each point itself first.
+    candidates = min(max(ANN_CANDIDATES, 2 * (k + 1)), n)
+    found, _ = NNDescent(E, metric="dot", n_neighbors=candidates, random_state=ANN_SEED).neighbor_graph
+    idx = np.empty((n, k), dtype=np.int64)
+    sim = np.empty((n, k), dtype=E.dtype)
+    for start in range(0, n, block):
+        rows = np.arange(start, min(start + block, n))
+        near = found[rows]
+        S = np.einsum("ij,ikj->ik", E[rows], E[near])
+        S[(near == rows[:, None]) | (near < 0)] = -np.inf  # itself, or a slot the search left empty
+        order = np.argsort(-S, axis=1, kind="stable")[:, :k]
+        idx[rows], sim[rows] = np.take_along_axis(near, order, axis=1), np.take_along_axis(S, order, axis=1)
+        short = rows[np.isinf(sim[rows, -1])]
+        if len(short):  # too few found: search those rows exactly
+            idx[short], sim[short] = exact_neighbors_of(short, E, k)
+    return idx, sim
+
+
+def estimate_recall(E: np.ndarray, idx: np.ndarray, sample: int = 1000) -> float:
+    """Fraction of true nearest neighbours that idx contains, measured on a random sample of rows."""
+    rows = np.random.default_rng(ANN_SEED).choice(len(E), min(sample, len(E)), replace=False)
+    hits = 0
+    for part in np.array_split(rows, max(1, len(rows) // 250)):
+        true, _ = exact_neighbors_of(part, E, idx.shape[1])
+        hits += sum(len(set(a) & set(b)) for a, b in zip(true.tolist(), idx[part].tolist()))
+    return hits / (len(rows) * idx.shape[1])
 
 
 def layout_pca(E: np.ndarray) -> tuple[np.ndarray, float]:
@@ -321,6 +369,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--k", type=int, default=DEFAULT_K, help="nearest neighbours to store per word")
     parser.add_argument("--layout", choices=["auto", "tsne", "umap"], default="auto",
                         help=f"neighbourhood layout; auto is t-SNE up to {TSNE_MAX_POINTS} points, then UMAP")
+    parser.add_argument("--search", choices=["auto", "exact", "approximate"], default="auto",
+                        help=f"nearest-neighbour search; auto is exact up to {EXACT_MAX_POINTS} points, then approximate")
     args = parser.parse_args(argv)
     parquet = bool(args.embeddings) and Path(args.embeddings).suffix.lower() in (".parquet", ".pq")
     columns = {name: value for name in ("label_column", "group_column", "embedding_column")
@@ -350,8 +400,11 @@ def main(argv: list[str] | None = None) -> None:
         method = "tsne" if len(E) <= TSNE_MAX_POINTS else "umap"
     # One search serves both the page and UMAP, which may want more neighbours than the page shows.
     wanted = max(args.k, min(UMAP_NEIGHBORS - 1, len(E) - 1)) if method == "umap" else args.k
-    all_idx, all_sim = nearest_neighbors(E, wanted)
+    approximate = args.search == "approximate" or (args.search == "auto" and len(E) > EXACT_MAX_POINTS)
+    all_idx, all_sim = (approximate_neighbors if approximate else nearest_neighbors)(E, wanted)
     nn_idx, nn_sim = all_idx[:, :args.k], all_sim[:, :args.k]
+    if approximate:
+        print(f"approximate search found {estimate_recall(E, nn_idx):.1%} of true nearest neighbours (estimated)")
     pca, pca_variance = layout_pca(E)
     near = layout_tsne(E) if method == "tsne" else layout_umap(E, all_idx, all_sim)
     payload = build_payload(model=model, words=words, group=group, groups=groups,
