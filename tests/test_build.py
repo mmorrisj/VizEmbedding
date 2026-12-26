@@ -149,3 +149,49 @@ def test_load_page_rejects_bad_settings(tmp_path, text):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError):
         build.load_page(path)
+
+
+@pytest.fixture
+def own_map(tmp_path):
+    (tmp_path / "mine.json").write_text(json.dumps({**SMALL_DATA, "model": "my-model"}), encoding="utf-8")
+    (tmp_path / "wording.json").write_text('{"title": "My tickets", "item": "ticket"}', encoding="utf-8")
+    return tmp_path
+
+
+def committed_files():
+    return {name: (build.ROOT / name).read_bytes() for name in ("data.json", "page.json", "embedding-map.html")}
+
+
+def test_data_and_page_options_build_another_map_without_touching_the_repo(own_map):
+    before = committed_files()
+    options = ["--data", str(own_map / "mine.json"), "--page", str(own_map / "wording.json")]
+    build.main([*options, "--out", str(own_map / "page.html")])
+    build.main([*options, "--split", "--out", str(own_map / "site")])
+    single = (own_map / "page.html").read_text(encoding="utf-8")
+    assert "<title>My tickets</title>" in single and '"model": "my-model"' in single
+    assert "<title>My tickets</title>" in (own_map / "site" / "index.html").read_text(encoding="utf-8")
+    manifest = json.loads((own_map / "site" / "data" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["model"] == "my-model"
+    assert committed_files() == before
+
+
+@pytest.mark.parametrize("option, name", [("--data", "mine.json"), ("--page", "wording.json")])
+def test_another_map_never_overwrites_the_committed_page_by_default(own_map, capsys, option, name):
+    before = committed_files()
+    with pytest.raises(SystemExit):
+        build.main([option, str(own_map / name)])
+    assert "need --out" in capsys.readouterr().err
+    assert committed_files() == before
+
+
+@pytest.mark.parametrize("split", [[], ["--split"]])
+@pytest.mark.parametrize("option, name, problem", [
+    ("--data", "missing.json", "no such file"),
+    ("--page", "missing.json", "no such file"),
+    ("--data", "wording.json", "wording.json: not map data"),
+])
+def test_wrong_files_are_rejected_before_anything_is_written(own_map, capsys, split, option, name, problem):
+    with pytest.raises((SystemExit, ValueError)) as error:
+        build.main([option, str(own_map / name), *split, "--out", str(own_map / "out")])
+    assert problem in capsys.readouterr().err + str(error.value)
+    assert not (own_map / "out").exists()
