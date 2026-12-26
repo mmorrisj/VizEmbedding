@@ -4,6 +4,8 @@ python build.py           one self-contained file, embedding-map.html, with the 
                           opens straight from disk
 python build.py --split   a folder (dist/ by default) holding index.html plus the data as binary
                           files; much smaller and faster for large maps, but must be served over HTTP
+
+--data and --page build another map, from files kept anywhere, without changing data.json or page.json.
 """
 from __future__ import annotations
 
@@ -36,6 +38,7 @@ DATA_FILES = {
     "neighborIndex": "nn_index.u32.bin",
     "neighborSimilarity": "nn_sim.i16.bin",
 }
+DATA_KEYS = ("model", "dims", "groups", "words", "group", "tsne", "pca", "kept", "nn")
 LOCAL_IMPORT = re.compile(r"^import \{[^}]*\} from '\./([\w.-]+\.js)';[ \t]*\n", re.M)
 
 
@@ -138,36 +141,55 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
     return manifest, files
 
 
-def build(root: Path = ROOT) -> str:
-    """Return the self-contained page for the sources in `root`."""
-    read = lambda name: (root / name).read_text(encoding="utf-8")
-    return render(read("template.html"), bundle(root / "app.js"), read("data.json"), load_page(root / "page.json"))
+def read_data(path: Path) -> str:
+    """Return the text of a map data file, after checking that it looks like one."""
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text)
+    missing = [key for key in DATA_KEYS if key not in data] if isinstance(data, dict) else DATA_KEYS
+    if missing:
+        raise ValueError(f"{path}: not map data written by embed.py; it has no {', '.join(missing)}")
+    return text
 
 
-def build_split(out: Path, root: Path = ROOT) -> None:
+def build(data: Path = ROOT / "data.json", page: Path = ROOT / "page.json") -> str:
+    """Return the self-contained page for a map data file and a wording file."""
+    template = (ROOT / "template.html").read_text(encoding="utf-8")
+    return render(template, bundle(ROOT / "app.js"), read_data(data), load_page(page))
+
+
+def build_split(out: Path, data: Path = ROOT / "data.json", page: Path = ROOT / "page.json") -> None:
     """Write index.html and a data/ folder of binary files into `out`."""
-    read = lambda name: (root / name).read_text(encoding="utf-8")
-    _, files = split_data(json.loads(read("data.json")))
+    _, files = split_data(json.loads(read_data(data)))
     pointer = json.dumps({"manifest": f"{DATA_DIR}/manifest.json"})
+    template = (ROOT / "template.html").read_text(encoding="utf-8")
+    index = render(template, bundle(ROOT / "app.js"), pointer, load_page(page))
     (out / DATA_DIR).mkdir(parents=True, exist_ok=True)
-    page = render(read("template.html"), bundle(root / "app.js"), pointer, load_page(root / "page.json"))
-    (out / "index.html").write_text(page, encoding="utf-8")
+    (out / "index.html").write_text(index, encoding="utf-8")
     for name, content in files.items():
         (out / DATA_DIR / name).write_bytes(content)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Build the embedding map page.")
+    parser.add_argument("--data", type=Path, help="map data written by embed.py (default: this repository's data.json)")
+    parser.add_argument("--page", type=Path, help="the page's title and wording (default: this repository's page.json)")
     parser.add_argument("--split", action="store_true",
                         help="write index.html plus binary data files instead of one self-contained file")
     parser.add_argument("--out", type=Path, default=None,
                         help="output folder for --split (default: dist), or output file otherwise "
-                             "(default: embedding-map.html)")
+                             "(default: embedding-map.html; required with --data or --page)")
     args = parser.parse_args(argv)
+    for path in (args.data, args.page):
+        if path and not path.is_file():
+            parser.error(f"{path}: no such file")
+    if (args.data or args.page) and not (args.split or args.out):
+        # The default is a committed file, so another map's data could end up published.
+        parser.error("--data and --page need --out, so that they don't replace embedding-map.html")
+    sources = {"data": args.data or ROOT / "data.json", "page": args.page or ROOT / "page.json"}
     if args.split:
-        build_split(args.out or ROOT / "dist")
+        build_split(args.out or ROOT / "dist", **sources)
     else:
-        (args.out or ROOT / "embedding-map.html").write_text(build(), encoding="utf-8")
+        (args.out or ROOT / "embedding-map.html").write_text(build(**sources), encoding="utf-8")
 
 
 if __name__ == "__main__":
