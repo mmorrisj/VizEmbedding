@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
+import { linkTo, readLink } from './link.js';
 import { MAX_POINT_PIXELS, pickPoint, pointSizing } from './picking.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -255,6 +256,22 @@ function updateLegend() {
   legendButtons.forEach((button, g) => button.setAttribute('aria-pressed', focusGroup === g));
 }
 
+/** Keep the page address linking to what is shown. Replaces it, so clicking around does not fill up Back. */
+function updateAddress() {
+  history.replaceState(null, '', linkTo(data.words, selected, layout) || location.pathname + location.search);
+}
+
+/** Show what the page address links to. */
+function followAddress() {
+  const link = readLink(location.hash, data.words);
+  setLayout(link.layout);
+  select(link.index);
+  if (!link.missing) return;
+  searchBox.setCustomValidity(`The linked ${PAGE.item} is not on this map`);
+  searchBox.reportValidity();
+}
+addEventListener('hashchange', followAddress); // a link pasted into, or edited in, an open page
+
 /** Select a word (or clear the selection with -1), show its neighbours and fly to it. */
 function select(wordIndex) {
   selected = wordIndex;
@@ -262,6 +279,7 @@ function select(wordIndex) {
     focusGroup = -1;
     controls.autoRotate = false;
   }
+  updateAddress();
   updateLegend();
   updatePointStyles();
   neighborLines.visible = wordIndex >= 0;
@@ -302,6 +320,7 @@ function setLayout(next) {
   morph = { start: performance.now(), from: positions.slice(), to: data.layouts[next] };
   document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === next));
   $('#lnote').textContent = LAYOUT_NOTES[next];
+  updateAddress();
   if (selected >= 0) flyTo(selected);
 }
 document.querySelectorAll('.seg button').forEach((b) => {
@@ -525,6 +544,7 @@ addEventListener('resize', resize);
 resize();
 updateLegend();
 updatePointStyles();
+if (location.hash) followAddress();
 
 renderer.setAnimationLoop((now) => {
   if (morph) {

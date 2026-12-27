@@ -164,6 +164,37 @@ async function fetchDataset(manifestUrl, fetchFile = fetch) {
   return datasetFromBinary(manifest, words, buffers);
 }
 // ---- end of dataset.js
+// ---- inlined from link.js
+// Links to a view of the map, kept in the page address after "#", for example "#item=bat&view=raw".
+// Pure functions, imported by app.js.
+
+/** The address fragment for a selected item (or -1) and layout; empty for the starting view. */
+function linkTo(words, index, layout) {
+  const link = new URLSearchParams();
+  if (index >= 0) {
+    // By name, not number, so that links survive a rebuilt map. Names can repeat; "copy" says which.
+    link.set('item', words[index]);
+    let copy = 1;
+    for (let i = 0; i < index; i++) if (words[i] === words[index]) copy++;
+    if (copy > 1) link.set('copy', copy);
+  }
+  if (layout === 'pca') link.set('view', 'raw');
+  return link.toString() && `#${link}`;
+}
+
+/** Read a fragment back: {index, layout, missing}, where missing means its item is not on this map. */
+function readLink(hash, words) {
+  const link = new URLSearchParams(hash.replace(/^#/, ''));
+  const layout = link.get('view') === 'raw' ? 'pca' : 'tsne';
+  if (!link.has('item')) return { index: -1, layout, missing: false };
+  const name = link.get('item');
+  let index = words.indexOf(name);
+  for (let copy = Number(link.get('copy') ?? 1); index >= 0 && copy !== 1; copy--) {
+    index = copy > 1 ? words.indexOf(name, index + 1) : -1;
+  }
+  return { index, layout, missing: index < 0 };
+}
+// ---- end of link.js
 // ---- inlined from picking.js
 // Works out how big points are drawn and which one is under the pointer. Pure functions with no
 // three.js or DOM dependency, so they can be unit-tested with Node (tests/picking.test.js).
@@ -493,6 +524,22 @@ function updateLegend() {
   legendButtons.forEach((button, g) => button.setAttribute('aria-pressed', focusGroup === g));
 }
 
+/** Keep the page address linking to what is shown. Replaces it, so clicking around does not fill up Back. */
+function updateAddress() {
+  history.replaceState(null, '', linkTo(data.words, selected, layout) || location.pathname + location.search);
+}
+
+/** Show what the page address links to. */
+function followAddress() {
+  const link = readLink(location.hash, data.words);
+  setLayout(link.layout);
+  select(link.index);
+  if (!link.missing) return;
+  searchBox.setCustomValidity(`The linked ${PAGE.item} is not on this map`);
+  searchBox.reportValidity();
+}
+addEventListener('hashchange', followAddress); // a link pasted into, or edited in, an open page
+
 /** Select a word (or clear the selection with -1), show its neighbours and fly to it. */
 function select(wordIndex) {
   selected = wordIndex;
@@ -500,6 +547,7 @@ function select(wordIndex) {
     focusGroup = -1;
     controls.autoRotate = false;
   }
+  updateAddress();
   updateLegend();
   updatePointStyles();
   neighborLines.visible = wordIndex >= 0;
@@ -540,6 +588,7 @@ function setLayout(next) {
   morph = { start: performance.now(), from: positions.slice(), to: data.layouts[next] };
   document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === next));
   $('#lnote').textContent = LAYOUT_NOTES[next];
+  updateAddress();
   if (selected >= 0) flyTo(selected);
 }
 document.querySelectorAll('.seg button').forEach((b) => {
@@ -763,6 +812,7 @@ addEventListener('resize', resize);
 resize();
 updateLegend();
 updatePointStyles();
+if (location.hash) followAddress();
 
 renderer.setAnimationLoop((now) => {
   if (morph) {

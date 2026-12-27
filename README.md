@@ -11,6 +11,8 @@ It needs internet access, because three.js loads from a CDN.
 - Drag to rotate, scroll to zoom, click a point to see its eight closest words
 - Search for a word, or click a category to isolate it
 - Switch between a t-SNE layout ("Neighborhoods") and a PCA layout ("Raw projection")
+- Share what you see: the page address links to the selected word and layout, such as
+  <https://mmorrisj.github.io/VizEmbedding/#item=bat>
 
 ## Change the words
 
@@ -188,10 +190,11 @@ Two things to know first:
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
 | `app.js` | The three.js code: scene, labels and the side panel |
 | `dataset.js` | Loads the data, inlined or from the split build's binary files, into typed arrays |
+| `link.js` | Turns the selected item and layout into a link and back; pure functions, imported by `app.js` |
 | `picking.js` | Works out point sizes and which point is under the pointer; pure functions, imported by `app.js` |
 | `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
-| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js` and `dataset.js` (Node) |
+| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `link.js` and `dataset.js` (Node) |
 
 ## Tests
 
@@ -202,7 +205,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-JavaScript (`picking.js` and `dataset.js`), with Node 18 or newer and nothing to install. One test
+JavaScript (`picking.js`, `link.js` and `dataset.js`), with Node 18 or newer and nothing to install. One test
 runs `build.py`, so `python3` must be on the path:
 
 ```
