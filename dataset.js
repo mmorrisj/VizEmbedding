@@ -11,6 +11,7 @@
 //   layouts             { tsne, pca }: Float32Array each, x y z per point
 //   neighborIndex       Uint32Array, neighborCount indices per point, nearest first
 //   neighborSimilarity  Int16Array, cosine similarity in thousandths, parallel to neighborIndex
+//   loadDetails         null, or a function giving a promise of { columns, rows }: texts to show per point
 
 export const SIMILARITY_SCALE = 1000;
 export const LAYOUT_NAMES = ['tsne', 'pca'];
@@ -59,6 +60,7 @@ export function datasetFromJson(json) {
     layouts: { tsne: new Float32Array(json.tsne.flat()), pca: new Float32Array(json.pca.flat()) },
     neighborIndex,
     neighborSimilarity,
+    loadDetails: json.details ? async () => json.details : null,
   };
 }
 
@@ -88,6 +90,7 @@ export function datasetFromBinary(manifest, words, buffers) {
     layouts: { tsne: arrays.tsne, pca: arrays.pca },
     neighborIndex: arrays.neighborIndex,
     neighborSimilarity: arrays.neighborSimilarity,
+    loadDetails: null,
   };
 }
 
@@ -106,5 +109,7 @@ export async function fetchDataset(manifestUrl, fetchFile = fetch) {
     ...BINARY_FIELDS.map(([key]) => get(urlOf(key)).then((response) => response.arrayBuffer())),
   ]);
   const buffers = Object.fromEntries(BINARY_FIELDS.map(([key], n) => [key, loaded[n]]));
-  return datasetFromBinary(manifest, words, buffers);
+  const dataset = datasetFromBinary(manifest, words, buffers);
+  if (manifest.files.details) dataset.loadDetails = async () => (await get(urlOf('details'))).json();
+  return dataset;
 }

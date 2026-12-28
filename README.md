@@ -91,6 +91,19 @@ App crashes on login,Bugs
 Rows are scaled to unit length, because similarity is measured as the cosine. This overwrites
 `data.json`; to leave it alone, see [Keep your map out of this repository](#keep-your-map-out-of-this-repository).
 
+### Show more about each item
+
+`--details` adds columns from the Parquet files or `labels.csv` to the side panel, shown when an
+item is selected. A value that is a web address becomes a link.
+
+```
+python embed.py --embeddings tickets.parquet --details text url
+```
+
+These columns become part of the page and its data, so anyone who can open it can read them all.
+For more than a few thousand items with long text, use the split build, which loads them only when
+an item is first opened.
+
 ### Items without groups
 
 If none of your items has a group, `embed.py` finds up to 30 by position on the map and names each

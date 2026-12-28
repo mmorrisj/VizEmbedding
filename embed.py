@@ -200,9 +200,7 @@ def read_parquet_file(
         if group_column is None and "group" in available:
             group_column = "group"
         columns = [c for c in (label_column, group_column, embedding_column) if c is not None]
-        missing = [c for c in columns if c not in available]
-        if missing:
-            raise ValueError(f"{path}: no column named {', '.join(missing)}; it has: {', '.join(available)}")
+        check_columns(path, columns, available)
         table = file.read(columns=list(dict.fromkeys(columns)))
     if not len(table):
         return [], [], None
@@ -215,6 +213,36 @@ def read_parquet_file(
         raise ValueError(f"{path}: empty {label_column} in row {labels.index('')} (counting from 0)")
     names = text(group_column) if group_column else [""] * len(labels)
     return labels, names, to_unit_rows(vectors_from_arrow(table[embedding_column], path), path)
+
+
+def load_details(paths: list[str] | list[Path], columns: list[str]) -> dict:
+    """Read extra columns to show with each item, from Parquet files or a labels CSV, in the same row order.
+
+    Returns {"columns": [name, ...], "rows": [[text, ...], ...]}; missing values become "".
+    """
+    rows: list[list[str]] = []
+    for path in paths:
+        if Path(path).suffix.lower() in PARQUET_SUFFIXES:
+            import pyarrow.parquet as pq
+
+            with pq.ParquetFile(path) as file:
+                check_columns(path, columns, file.schema_arrow.names)
+                table = file.read(columns=list(dict.fromkeys(columns)))
+            values = [table[column].to_pylist() for column in columns]
+        else:
+            with open(path, encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f)
+                check_columns(path, columns, list(reader.fieldnames or []))
+                records = list(reader)
+            values = [[record[column] for record in records] for column in columns]
+        rows += [["" if value is None else str(value).strip() for value in row] for row in zip(*values)]
+    return {"columns": columns, "rows": rows}
+
+
+def check_columns(path: str | Path, wanted: list[str], available: list[str]) -> None:
+    missing = [c for c in wanted if c not in available]
+    if missing:
+        raise ValueError(f"{path}: no column named {', '.join(missing)}; it has: {', '.join(available)}")
 
 
 def vectors_from_arrow(column: pa.ChunkedArray, path: str | Path) -> np.ndarray:
@@ -472,6 +500,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--groups", type=int, metavar="N",
                         help="find N groups automatically, ignoring any in the data; 0 never does. By default "
                              "groups are found only when the data has none")
+    parser.add_argument("--details", nargs="+", metavar="COLUMN",
+                        help="extra columns of the Parquet files or --labels CSV to show when an item is selected; "
+                             "they become part of the page, so leave out anything its readers should not see")
     args = parser.parse_args(argv)
     if args.groups is not None and args.groups < 0:
         parser.error("--groups cannot be negative")
@@ -487,21 +518,26 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--label-column, --group-column and --embedding-column need a .parquet file in --embeddings")
     if not parquet and bool(args.embeddings) != bool(args.labels):
         parser.error("--embeddings and --labels must be used together, unless the embeddings are a .parquet file")
+    if args.details and not args.embeddings:
+        parser.error("--details needs --embeddings; words have no other columns")
     if args.embeddings and args.words:
         parser.error("--words cannot be combined with --embeddings; the names come with the embeddings")
 
     if parquet:
         first = Path(args.embeddings[0])
         model = args.model or (first.resolve().name if first.is_dir() else first.stem)
-        words, group, groups, E = load_parquet(parquet_files(args.embeddings), **columns)
+        sources = parquet_files(args.embeddings)
+        words, group, groups, E = load_parquet(sources, **columns)
     elif args.embeddings:
         model = args.model or Path(args.embeddings[0]).stem
+        sources = [args.labels]
         words, group, groups = load_labels(args.labels)
         E = load_embeddings(args.embeddings[0], len(words))
     else:
         model = args.model or DEFAULT_MODEL
         words, group, groups = load_groups(args.words or "words.json")
         E = embed_words(words, model)
+    details = load_details(sources, args.details) if args.details else None  # now, so mistakes show early
     method = args.layout
     if method == "auto":
         method = "tsne" if len(E) <= TSNE_MAX_POINTS else "umap"
@@ -522,6 +558,8 @@ def main(argv: list[str] | None = None) -> None:
         group, groups = find_groups(words, E, near, find)
     payload = build_payload(auto_groups=bool(find), model=model, words=words, group=group, groups=groups,
                             E=E, near=near, method=method, pca=pca, nn_idx=nn_idx, nn_sim=nn_sim)
+    if details:
+        payload["details"] = details
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))
     report(payload, E, pca_variance, nn_idx, nn_sim)

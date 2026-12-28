@@ -425,3 +425,34 @@ def test_several_parquet_files_must_fit_together(tmp_path):
     (tmp_path / "empty").mkdir()
     with pytest.raises(ValueError, match="no Parquet files"):
         embed.parquet_files([tmp_path / "empty"])
+
+
+def test_details_from_parquet_parts_follow_the_items(tmp_path):
+    E = unit_rows(12, 5).tolist()
+    rows = {"label": [f"item {i}" for i in range(12)], "embedding": E,
+            "text": [f"text {i}" for i in range(11)] + [None], "score": list(range(12))}
+    folder = write_parts(tmp_path / "parts", {k: v[:5] for k, v in rows.items()}, {k: v[5:] for k, v in rows.items()})
+    out = tmp_path / "out.json"
+    embed.main(["--embeddings", str(folder), "--out", str(out), "--k", "3", "--details", "text", "score"])
+    details = json.loads(out.read_text(encoding="utf-8"))["details"]
+    assert details["columns"] == ["text", "score"]
+    assert details["rows"] == [[f"text {i}" if i < 11 else "", str(i)] for i in range(12)]
+
+
+def test_details_from_csv(tmp_path):
+    labels = write_csv(tmp_path, 'label,url\na,https://x.test\nb,\n"c"," y "\n')
+    assert embed.load_details([labels], ["url"]) == {"columns": ["url"], "rows": [["https://x.test"], [""], ["y"]]}
+
+
+def test_unknown_detail_columns_are_reported(tmp_path):
+    with pytest.raises(ValueError, match="no column named nope; it has: label, url"):
+        embed.load_details([write_csv(tmp_path, "label,url\na,b\n")], ["url", "nope"])
+    with pytest.raises(ValueError, match="no column named nope; it has: label, embedding"):
+        embed.load_details([write_parquet(tmp_path, {"label": ["a"], "embedding": [[1.0]]})], ["nope"])
+
+
+def test_details_need_embeddings_and_are_absent_by_default(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        embed.main(["--details", "text"])
+    assert "--details needs --embeddings" in capsys.readouterr().err
+    assert "details" not in run_main(tmp_path, 12, "--k", "3")
