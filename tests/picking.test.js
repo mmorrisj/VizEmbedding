@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { drawnRadius, pickPoint, pointSizing } from '../picking.js';
+import { drawnRadius, matchSize, pickPoint, pointSizing } from '../picking.js';
 
 const POINT_SCALE = 1000;
 const PIXEL_RATIO = 1;
@@ -156,4 +156,16 @@ test('the default slop is 16 px', () => {
   const view = viewOf([{ x: 100, y: 100, radius: 5 }]);
   assert.equal(pickPoint(view, 115, 100), 0);
   assert.equal(pickPoint(view, 117, 100), -1);
+});
+
+test('search matches stand out on a large map without merging when there are many', () => {
+  const large = pointSizing(77_000, 1);
+  assert.equal(matchSize(400, large), large.activeSize); // a few: as large as a selected point
+  assert.ok(matchSize(20_000, large) < large.activeSize && matchSize(20_000, large) > large.size);
+  assert.equal(matchSize(77_000, large), large.size); // everything matches: nothing changes
+});
+
+test('search matches keep their size on a small map', () => {
+  const small = pointSizing(278, 1);
+  assert.equal(matchSize(12, small), small.size);
 });
