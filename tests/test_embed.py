@@ -1,4 +1,5 @@
 """Tests for the pure parts of embed.py. They use synthetic vectors, so no model download is needed."""
+import base64
 import json
 
 import numpy as np
@@ -456,3 +457,23 @@ def test_details_need_embeddings_and_are_absent_by_default(tmp_path, capsys):
         embed.main(["--details", "text"])
     assert "--details needs --embeddings" in capsys.readouterr().err
     assert "details" not in run_main(tmp_path, 12, "--k", "3")
+
+
+def run_words(tmp_path, monkeypatch, *options):
+    E = unit_rows(12, 6)
+    monkeypatch.setattr(embed, "embed_words", lambda words, model: E)
+    source, out = tmp_path / "words.json", tmp_path / "out.json"
+    source.write_text(json.dumps({"a": [f"a{i}" for i in range(6)], "b": [f"b{i}" for i in range(6)]}), encoding="utf-8")
+    embed.main(["--words", str(source), "--out", str(out), "--k", "3", *options])
+    return json.loads(out.read_text(encoding="utf-8")), E
+
+
+def test_vectors_are_stored_for_the_model_the_page_can_run(tmp_path, monkeypatch):
+    payload, E = run_words(tmp_path, monkeypatch)
+    vectors = np.frombuffer(base64.b64decode(payload["vectors"]), dtype=np.int8).reshape(E.shape)
+    assert np.abs(vectors / 127 - E).max() <= 0.5 / 127 + 1e-6
+
+
+def test_vectors_are_left_out_of_every_other_map(tmp_path, monkeypatch):
+    assert "vectors" not in run_words(tmp_path, monkeypatch, "--model", "org/other")[0]
+    assert "vectors" not in run_main(tmp_path, 12, "--k", "3")

@@ -1,3 +1,4 @@
+import base64
 import json
 
 import pytest
@@ -214,3 +215,17 @@ def test_rebuilding_without_details_removes_the_old_ones(own_map):
         data.write_text(json.dumps({**SMALL_DATA, **details}), encoding="utf-8")
         build.main(["--data", str(data), "--split", "--out", str(site)])
         assert (site / "data" / "details.json").exists() == expected
+
+
+def test_split_build_keeps_vectors_in_their_own_file(own_map):
+    vectors = bytes(range(12))  # 3 items x 4 dimensions
+    data, site = own_map / "mine.json", own_map / "site"
+    stored = site / "data" / "vectors.i8.bin"
+    for extra, exists in [({"vectors": base64.b64encode(vectors).decode()}, True), ({}, False)]:
+        data.write_text(json.dumps({**SMALL_DATA, **extra}), encoding="utf-8")
+        build.main(["--data", str(data), "--split", "--out", str(site)])
+        manifest = json.loads((site / "data" / "manifest.json").read_text(encoding="utf-8"))
+        assert ("vectors" in manifest["files"]) == stored.exists() == exists
+        assert not exists or stored.read_bytes() == vectors
+    with pytest.raises(ValueError, match="vectors"):
+        build.split_data({**SMALL_DATA, "vectors": base64.b64encode(vectors[:-1]).decode()})

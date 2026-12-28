@@ -105,7 +105,7 @@ test('fetchDataset resolves file names relative to the manifest', async () => {
   await assert.rejects(fetchDataset(`${base}manifest.json`, fakeFetch), /Could not load https:\/\/example\.test\/maps\/data\/t\.bin \(HTTP 404\)/);
 });
 
-test('the files python build.py --split writes load to the same dataset as data.json', () => {
+test('the files python build.py --split writes load to the same dataset as data.json', async () => {
   const out = mkdtempSync(join(tmpdir(), 'vizembedding-'));
   try {
     const python = process.platform === 'win32' ? 'python' : 'python3';
@@ -113,13 +113,14 @@ test('the files python build.py --split writes load to the same dataset as data.
     assert.equal(run.status, 0, run.stderr || String(run.error));
     const read = (name) => readFileSync(join(out, 'data', name));
     const exact = (file) => file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
-    const manifest = JSON.parse(read('manifest.json'));
-    const words = JSON.parse(read(manifest.files.words));
-    const buffers = Object.fromEntries(
-      ['group', 'tsne', 'pca', 'neighborIndex', 'neighborSimilarity'].map((key) => [key, exact(read(manifest.files[key]))]),
-    );
+    const readFile = async (url) => {
+      const file = read(url.split('/').pop());
+      return { ok: true, status: 200, json: async () => JSON.parse(file), arrayBuffer: async () => exact(file) };
+    };
+    const load = async ({ loadVectors, loadDetails, ...rest }) => ({ ...rest, vectors: await loadVectors?.(), details: await loadDetails?.() });
     const expected = datasetFromJson(JSON.parse(readFileSync(join(ROOT, 'data.json'))));
-    assert.deepEqual(datasetFromBinary(manifest, words, buffers), expected);
+    assert.ok(expected.loadVectors, 'the word map can be searched by meaning');
+    assert.deepEqual(await load(await fetchDataset('https://example.test/data/manifest.json', readFile)), await load(expected));
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
@@ -149,4 +150,25 @@ test('a split map fetches its details only when they are asked for', async () =>
   assert.deepEqual(await dataset.loadDetails(), DETAILS);
   delete served['details.json'];
   await assert.rejects(dataset.loadDetails(), /details\.json \(HTTP 404\)/);
+});
+
+test('vectors are optional, and load on request from either build', async () => {
+  const bytes = Int8Array.of(127, -127, 0, 5, 1, 2, 3, 4, -1, -2, -3, -4);
+  assert.equal(datasetFromJson(JSON_DATA).loadVectors, null);
+  const inlined = datasetFromJson({ ...JSON_DATA, vectors: Buffer.from(bytes.buffer).toString('base64') });
+  assert.deepEqual(await inlined.loadVectors(), bytes);
+
+  const { manifest, buffers } = splitOf(datasetFromJson(JSON_DATA));
+  manifest.files.vectors = 'v.bin';
+  const served = { 'manifest.json': manifest, 'words.json': JSON_DATA.words, 'v.bin': bytes.buffer };
+  for (const [key, buffer] of Object.entries(buffers)) served[manifest.files[key]] = buffer;
+  const requested = [];
+  const fakeFetch = async (url) => {
+    const name = url.split('/').pop();
+    requested.push(name);
+    return { ok: true, status: 200, json: async () => served[name], arrayBuffer: async () => served[name] };
+  };
+  const split = await fetchDataset('https://example.test/data/manifest.json', fakeFetch);
+  assert.ok(!requested.includes('v.bin'));
+  assert.deepEqual(await split.loadVectors(), bytes);
 });

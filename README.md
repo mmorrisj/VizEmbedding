@@ -10,6 +10,7 @@ It needs internet access, because three.js loads from a CDN.
 
 - Drag to rotate, scroll to zoom, click a point to see its eight closest words
 - Type in the search box to highlight every word containing that text, or click a category to isolate it
+- Tick "Search by meaning" to find words by what they mean: "something to eat" finds pizza and soup
 - Switch between a t-SNE layout ("Neighborhoods") and a PCA layout ("Raw projection")
 - Share what you see: the page address links to the selected word and layout, such as
   <https://mmorrisj.github.io/VizEmbedding/#item=bat>
@@ -40,6 +41,16 @@ python build.py
 `python embed.py --help` for details.
 
 The first run downloads the model if it isn't already cached.
+
+### Search by meaning
+
+Maps of words made with the default model, `all-MiniLM-L6-v2`, can also be searched by meaning. The
+page then runs that model in the visitor's browser and highlights the eight closest words, however
+far away they are. Ticking the box downloads about 30 MB from jsDelivr and Hugging Face; nothing is
+downloaded before that, and what is typed stays in the browser.
+
+Other maps don't offer it: the browser has to run the same model that made the embeddings, and
+`embed.py` stores the vectors it needs only for that one.
 
 ## Use your own embeddings
 
@@ -204,11 +215,12 @@ Two things to know first:
 | `app.js` | The three.js code: scene, labels and the side panel |
 | `dataset.js` | Loads the data, inlined or from the split build's binary files, into typed arrays |
 | `link.js` | Turns the selected item and layout into a link and back; pure functions, imported by `app.js` |
+| `meaning.js` | Search by meaning: loads the model in the browser and finds the closest items; imported by `app.js` |
 | `search.js` | Finds items by name; a pure function, imported by `app.js` |
 | `picking.js` | Works out point sizes and which point is under the pointer; pure functions, imported by `app.js` |
 | `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
-| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `link.js`, `search.js` and `dataset.js` (Node) |
+| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `link.js`, `search.js`, `meaning.js` and `dataset.js` (Node) |
 
 ## Tests
 
@@ -219,7 +231,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-JavaScript (`picking.js`, `link.js`, `search.js` and `dataset.js`), with Node 18 or newer and nothing to install. One test
+JavaScript (`picking.js`, `link.js`, `search.js`, `meaning.js` and `dataset.js`), with Node 18 or newer and nothing to install. One test
 runs `build.py`, so `python3` must be on the path:
 
 ```
