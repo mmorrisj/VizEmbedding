@@ -12,8 +12,9 @@ It needs internet access, because three.js loads from a CDN.
 - Type in the search box to highlight every word containing that text, or click a category to isolate it
 - Tick "Search by meaning" to find words by what they mean: "something to eat" finds pizza and soup
 - Switch between a t-SNE layout ("Neighborhoods") and a PCA layout ("Raw projection")
-- Share what you see: the page address links to the selected word and layout, such as
-  <https://mmorrisj.github.io/VizEmbedding/#item=bat>
+- Share what you see: the page address links to the selected word, search and layout, such as
+  <https://mmorrisj.github.io/VizEmbedding/#item=bat> or
+  <https://mmorrisj.github.io/VizEmbedding/#search=something+to+eat&by=meaning>
 
 ## Change the words
 
@@ -47,7 +48,8 @@ The first run downloads the model if it isn't already cached.
 Maps of words made with the default model, `all-MiniLM-L6-v2`, can also be searched by meaning. The
 page then runs that model in the visitor's browser and highlights the eight closest words, however
 far away they are. Ticking the box downloads about 30 MB from jsDelivr and Hugging Face; nothing is
-downloaded before that, and what is typed stays in the browser.
+downloaded before that, not even by a link to such a search, and what is typed stays in the browser
+unless you share the page address, which includes it.
 
 Other maps don't offer it: the browser has to run the same model that made the embeddings, and
 `embed.py` stores the vectors it needs only for that one.
@@ -214,7 +216,7 @@ Two things to know first:
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
 | `app.js` | The three.js code: scene, labels and the side panel |
 | `dataset.js` | Loads the data, inlined or from the split build's binary files, into typed arrays |
-| `link.js` | Turns the selected item and layout into a link and back; pure functions, imported by `app.js` |
+| `link.js` | Turns the selected item, search and layout into a link and back; pure functions, imported by `app.js` |
 | `meaning.js` | Search by meaning: loads the model in the browser and finds the closest items; imported by `app.js` |
 | `search.js` | Finds items by name; a pure function, imported by `app.js` |
 | `picking.js` | Works out point sizes and which point is under the pointer; pure functions, imported by `app.js` |
