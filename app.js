@@ -279,6 +279,27 @@ function followAddress() {
 }
 addEventListener('hashchange', followAddress); // a link pasted into, or edited in, an open page
 
+let detailsRequest = null; // the promise of all items' details, once the first item is opened
+
+/** Fill `list` with an item's details. Split builds fetch them the first time, so this may finish later. */
+async function showDetails(wordIndex, list) {
+  try {
+    detailsRequest ??= data.loadDetails();
+    const { columns, rows } = await detailsRequest;
+    columns.forEach((name, c) => {
+      const text = rows[wordIndex][c];
+      if (!text) return;
+      // Only whole web addresses become links, so data cannot smuggle in a javascript: one.
+      const isLink = /^https?:\/\/\S+$/i.test(text);
+      const value = isLink ? element('a', { href: text, textContent: text, target: '_blank', rel: 'noopener noreferrer' }) : text;
+      list.append(element('dt', { textContent: name }), element('dd', {}, [value]));
+    });
+  } catch (error) {
+    detailsRequest = null; // try again next time
+    list.append(element('dd', { textContent: `The details could not be loaded. ${error.message}` }));
+  }
+}
+
 /** Select a word (or clear the selection with -1), show its neighbours and fly to it. */
 function select(wordIndex) {
   selected = wordIndex;
@@ -305,6 +326,11 @@ function select(wordIndex) {
     element('div', { className: 'top' }, [element('h2', { textContent: data.words[wordIndex] }), clear]),
     element('p', { className: 'note', textContent: `Closest in meaning, measured in all ${data.dims} dimensions` }),
   );
+  if (data.loadDetails) {
+    const list = element('dl');
+    panel.querySelector('.top').after(list);
+    showDetails(wordIndex, list);
+  }
   neighborsOf(wordIndex).forEach((j, k) => {
     const similarity = data.neighborSimilarity[wordIndex * NEIGHBOR_COUNT + k] / SIMILARITY_SCALE;
     const fill = element('i');

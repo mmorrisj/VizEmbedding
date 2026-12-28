@@ -124,3 +124,29 @@ test('the files python build.py --split writes load to the same dataset as data.
     rmSync(out, { recursive: true, force: true });
   }
 });
+
+const DETAILS = { columns: ['text'], rows: [['one'], ['two'], ['']] };
+
+test('details are optional and come with inlined data', async () => {
+  assert.equal(datasetFromJson(JSON_DATA).loadDetails, null);
+  assert.deepEqual(await datasetFromJson({ ...JSON_DATA, details: DETAILS }).loadDetails(), DETAILS);
+});
+
+test('a split map fetches its details only when they are asked for', async () => {
+  const { manifest, buffers } = splitOf(datasetFromJson(JSON_DATA));
+  manifest.files.details = 'details.json';
+  const base = 'https://example.test/data/';
+  const served = { 'manifest.json': manifest, 'words.json': JSON_DATA.words, 'details.json': DETAILS };
+  for (const [key, buffer] of Object.entries(buffers)) served[manifest.files[key]] = buffer;
+  const requested = [];
+  const fakeFetch = async (url) => {
+    requested.push(url);
+    const body = served[url.slice(base.length)];
+    return { ok: body !== undefined, status: 404, json: async () => body, arrayBuffer: async () => body };
+  };
+  const dataset = await fetchDataset(`${base}manifest.json`, fakeFetch);
+  assert.ok(!requested.includes(`${base}details.json`));
+  assert.deepEqual(await dataset.loadDetails(), DETAILS);
+  delete served['details.json'];
+  await assert.rejects(dataset.loadDetails(), /details\.json \(HTTP 404\)/);
+});

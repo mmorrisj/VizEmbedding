@@ -39,6 +39,7 @@ DATA_FILES = {
     "neighborSimilarity": "nn_sim.i16.bin",
 }
 DATA_KEYS = ("model", "dims", "groups", "words", "group", "tsne", "pca", "kept", "nn")
+DETAILS_FILE = "details.json"  # only for maps with details; the page fetches it when first needed
 LOCAL_IMPORT = re.compile(r"^import \{[^}]*\} from '\./([\w.-]+\.js)';[ \t]*\n", re.M)
 
 
@@ -112,6 +113,9 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
             raise ValueError(f"data.json: {key} has {len(data[key])} entries, expected {count}")
     if any(len(row) != neighbor_count for row in data["nn"]):
         raise ValueError("data.json: every word must have the same number of neighbours")
+    details = data.get("details")
+    if details and len(details["rows"]) != count:
+        raise ValueError(f"data.json: details has {len(details['rows'])} rows, expected {count}")
     groups = data["groups"]
     manifest = {
         "version": MANIFEST_VERSION,
@@ -126,7 +130,7 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
         "kept": data["kept"],
         "method": data.get("method", "tsne"),
         "autoGroups": data.get("autoGroups", False),
-        "files": DATA_FILES,
+        "files": {**DATA_FILES, "details": DETAILS_FILE} if details else DATA_FILES,
     }
     flat = lambda rows: [value for row in rows for value in row]
     files = {
@@ -138,6 +142,8 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
         DATA_FILES["neighborIndex"]: _pack("I", [j for row in data["nn"] for j, _ in row]),
         DATA_FILES["neighborSimilarity"]: _pack("h", [round(s * SIMILARITY_SCALE) for row in data["nn"] for _, s in row]),
     }
+    if details:
+        files[DETAILS_FILE] = json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return manifest, files
 
 
@@ -164,6 +170,7 @@ def build_split(out: Path, data: Path = ROOT / "data.json", page: Path = ROOT / 
     template = (ROOT / "template.html").read_text(encoding="utf-8")
     index = render(template, bundle(ROOT / "app.js"), pointer, load_page(page))
     (out / DATA_DIR).mkdir(parents=True, exist_ok=True)
+    (out / DATA_DIR / DETAILS_FILE).unlink(missing_ok=True)  # an earlier build's must not be published by mistake
     (out / "index.html").write_text(index, encoding="utf-8")
     for name, content in files.items():
         (out / DATA_DIR / name).write_bytes(content)

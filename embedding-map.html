@@ -27,6 +27,8 @@ button:hover{background:#333}:focus-visible{outline:2px solid #6aabf1;outline-of
 .nb{display:grid;grid-template-columns:1fr 80px 32px;gap:8px;align-items:center;width:100%;padding:3px 6px}
 .nb b{height:5px;background:#383838;border-radius:3px;overflow:hidden}.nb b i{display:block;height:100%;background:#338ced}
 .nb em{font-style:normal;color:var(--dim);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+#sel dl{margin:6px 0 12px;font-size:13px}#sel dt{color:var(--dim);font-size:12px;margin-top:6px}
+#sel dd{margin:0;max-height:180px;overflow:auto;white-space:pre-line;overflow-wrap:anywhere}#sel a{color:#6aabf1}
 #found{margin-bottom:12px;font-size:12px}#count{overflow-wrap:anywhere}
 #matches button{display:block;width:100%;padding:3px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;color:var(--dim)}
@@ -68,6 +70,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //   layouts             { tsne, pca }: Float32Array each, x y z per point
 //   neighborIndex       Uint32Array, neighborCount indices per point, nearest first
 //   neighborSimilarity  Int16Array, cosine similarity in thousandths, parallel to neighborIndex
+//   loadDetails         null, or a function giving a promise of { columns, rows }: texts to show per point
 
 const SIMILARITY_SCALE = 1000;
 const LAYOUT_NAMES = ['tsne', 'pca'];
@@ -116,6 +119,7 @@ function datasetFromJson(json) {
     layouts: { tsne: new Float32Array(json.tsne.flat()), pca: new Float32Array(json.pca.flat()) },
     neighborIndex,
     neighborSimilarity,
+    loadDetails: json.details ? async () => json.details : null,
   };
 }
 
@@ -145,6 +149,7 @@ function datasetFromBinary(manifest, words, buffers) {
     layouts: { tsne: arrays.tsne, pca: arrays.pca },
     neighborIndex: arrays.neighborIndex,
     neighborSimilarity: arrays.neighborSimilarity,
+    loadDetails: null,
   };
 }
 
@@ -163,7 +168,9 @@ async function fetchDataset(manifestUrl, fetchFile = fetch) {
     ...BINARY_FIELDS.map(([key]) => get(urlOf(key)).then((response) => response.arrayBuffer())),
   ]);
   const buffers = Object.fromEntries(BINARY_FIELDS.map(([key], n) => [key, loaded[n]]));
-  return datasetFromBinary(manifest, words, buffers);
+  const dataset = datasetFromBinary(manifest, words, buffers);
+  if (manifest.files.details) dataset.loadDetails = async () => (await get(urlOf('details'))).json();
+  return dataset;
 }
 // ---- end of dataset.js
 // ---- inlined from link.js
@@ -577,6 +584,27 @@ function followAddress() {
 }
 addEventListener('hashchange', followAddress); // a link pasted into, or edited in, an open page
 
+let detailsRequest = null; // the promise of all items' details, once the first item is opened
+
+/** Fill `list` with an item's details. Split builds fetch them the first time, so this may finish later. */
+async function showDetails(wordIndex, list) {
+  try {
+    detailsRequest ??= data.loadDetails();
+    const { columns, rows } = await detailsRequest;
+    columns.forEach((name, c) => {
+      const text = rows[wordIndex][c];
+      if (!text) return;
+      // Only whole web addresses become links, so data cannot smuggle in a javascript: one.
+      const isLink = /^https?:\/\/\S+$/i.test(text);
+      const value = isLink ? element('a', { href: text, textContent: text, target: '_blank', rel: 'noopener noreferrer' }) : text;
+      list.append(element('dt', { textContent: name }), element('dd', {}, [value]));
+    });
+  } catch (error) {
+    detailsRequest = null; // try again next time
+    list.append(element('dd', { textContent: `The details could not be loaded. ${error.message}` }));
+  }
+}
+
 /** Select a word (or clear the selection with -1), show its neighbours and fly to it. */
 function select(wordIndex) {
   selected = wordIndex;
@@ -603,6 +631,11 @@ function select(wordIndex) {
     element('div', { className: 'top' }, [element('h2', { textContent: data.words[wordIndex] }), clear]),
     element('p', { className: 'note', textContent: `Closest in meaning, measured in all ${data.dims} dimensions` }),
   );
+  if (data.loadDetails) {
+    const list = element('dl');
+    panel.querySelector('.top').after(list);
+    showDetails(wordIndex, list);
+  }
   neighborsOf(wordIndex).forEach((j, k) => {
     const similarity = data.neighborSimilarity[wordIndex * NEIGHBOR_COUNT + k] / SIMILARITY_SCALE;
     const fill = element('i');

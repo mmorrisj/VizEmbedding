@@ -195,3 +195,22 @@ def test_wrong_files_are_rejected_before_anything_is_written(own_map, capsys, sp
         build.main([option, str(own_map / name), *split, "--out", str(own_map / "out")])
     assert problem in capsys.readouterr().err + str(error.value)
     assert not (own_map / "out").exists()
+
+
+DETAILS = {"columns": ["text"], "rows": [["one"], ["é"], [""]]}
+
+
+def test_split_build_keeps_details_in_their_own_file():
+    manifest, files = build.split_data({**SMALL_DATA, "details": DETAILS})
+    assert json.loads(files[manifest["files"]["details"]]) == DETAILS
+    assert "details" not in build.split_data(SMALL_DATA)[0]["files"]
+    with pytest.raises(ValueError, match="details"):
+        build.split_data({**SMALL_DATA, "details": {"columns": ["text"], "rows": [["one"]]}})
+
+
+def test_rebuilding_without_details_removes_the_old_ones(own_map):
+    data, site = own_map / "mine.json", own_map / "site"
+    for details, expected in [({"details": DETAILS}, True), ({}, False)]:
+        data.write_text(json.dumps({**SMALL_DATA, **details}), encoding="utf-8")
+        build.main(["--data", str(data), "--split", "--out", str(site)])
+        assert (site / "data" / "details.json").exists() == expected
