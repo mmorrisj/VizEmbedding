@@ -50,6 +50,7 @@ const PANEL_SPACE = 302; // px the panel takes on the left of a wide screen
 const MAX_WORD_LABELS = 70;
 const MAX_WORD_LABELS_FOCUSED = 60;
 const MAX_LISTED_MATCHES = 8; // search matches listed under the box; the map highlights them all
+const ADDRESS_PAUSE_MS = 400; // the same for the page address, which browsers limit how often a page may change
 const SEARCH_PAUSE_MS = 150; // how long typing must pause before a search by meaning
 const MAX_LISTED = 5000; // buttons in the "All … as a list" section, shared equally between groups
 
@@ -267,13 +268,21 @@ function updateLegend() {
 
 /** Keep the page address linking to what is shown. Replaces it, so clicking around does not fill up Back. */
 function updateAddress() {
-  history.replaceState(null, '', linkTo(data.words, selected, layout) || location.pathname + location.search);
+  clearTimeout(addressTimer);
+  const byMeaning = meaningBox.checked || meaningOffered;
+  const link = linkTo(data.words, { index: selected, layout, search: searchBox.value, byMeaning });
+  history.replaceState(null, '', link || location.pathname + location.search);
 }
 
 /** Show what the page address links to. */
 function followAddress() {
   const link = readLink(location.hash, data.words);
   setLayout(link.layout);
+  // A link must not start the model's download, so unless it is loaded, only offer a search by meaning.
+  const byMeaning = link.byMeaning && data.loadVectors !== null;
+  meaningBox.checked = byMeaning && meaningRequest !== null;
+  searchBox.value = link.search;
+  updateSearch(byMeaning && !meaningBox.checked);
   select(link.index);
   if (!link.missing) return;
   searchBox.setCustomValidity(`The linked ${PAGE.item} is not on this map`);
@@ -369,16 +378,24 @@ const meaningBox = $('#meaning');
 let meaningRequest = null; // the promise of [embed, vectors], once turned on
 let meaningTimer = 0;
 let meaningTurn = 0; // counts changes to the search, so late results can be dropped
+let meaningOffered = false; // whether a link asks for a search by meaning that is not turned on yet
+let addressTimer = 0;
 
-/** Highlight the matches for the typed text, or stop searching if there is none. */
-function updateSearch() {
+/**
+ * Highlight the matches for the typed text, or stop searching if there is none. With offerMeaning,
+ * explain how to search by meaning for it instead.
+ */
+function updateSearch(offerMeaning = false) {
   searchBox.setCustomValidity('');
+  meaningOffered = offerMeaning;
+  clearTimeout(addressTimer);
+  addressTimer = setTimeout(updateAddress, ADDRESS_PAUSE_MS);
   clearTimeout(meaningTimer);
   meaningTurn++;
   const byMeaning = meaningBox.checked && searchBox.value.trim() !== '';
   // A search by meaning finishes later; until then the previous matches stay.
   if (byMeaning) meaningTimer = setTimeout(searchByMeaning, SEARCH_PAUSE_MS);
-  else matches = findMatches(data.words, searchBox.value);
+  else matches = offerMeaning ? null : findMatches(data.words, searchBox.value);
   focusGroup = -1;
   if (selected >= 0) {
     select(-1);
@@ -387,6 +404,10 @@ function updateSearch() {
   updateLegend();
   updatePointStyles();
   if (byMeaning) return;
+  if (offerMeaning) {
+    listMatches(`This link looks for ${PAGE.items} close in meaning to “${searchBox.value}”. Tick “Search by meaning” to see them.`);
+    return;
+  }
   if (!matches) {
     $('#found').hidden = true;
     return;
@@ -400,7 +421,7 @@ function updateSearch() {
 function listMatches(message) {
   $('#found').hidden = false;
   $('#count').textContent = message;
-  $('#matches').replaceChildren(...matches.slice(0, MAX_LISTED_MATCHES).map((i) => {
+  $('#matches').replaceChildren(...(matches ?? []).slice(0, MAX_LISTED_MATCHES).map((i) => {
     const button = element('button', { textContent: data.words[i], title: data.words[i] });
     button.onclick = () => select(i);
     return button;
@@ -452,7 +473,7 @@ function clearSearch() {
   updateSearch();
 }
 
-searchBox.addEventListener('input', updateSearch);
+searchBox.addEventListener('input', () => updateSearch());
 searchBox.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' || !matches || meaningBox.checked) return;
   // Enter goes to an item only when it is clear which one is meant; otherwise all stay highlighted.
