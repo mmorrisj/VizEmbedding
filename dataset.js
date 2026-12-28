@@ -12,6 +12,7 @@
 //   neighborIndex       Uint32Array, neighborCount indices per point, nearest first
 //   neighborSimilarity  Int16Array, cosine similarity in thousandths, parallel to neighborIndex
 //   loadDetails         null, or a function giving a promise of { columns, rows }: texts to show per point
+//   loadVectors         null, or a function giving a promise of an Int8Array: dims values per point, for meaning.js
 
 export const SIMILARITY_SCALE = 1000;
 export const LAYOUT_NAMES = ['tsne', 'pca'];
@@ -61,6 +62,7 @@ export function datasetFromJson(json) {
     neighborIndex,
     neighborSimilarity,
     loadDetails: json.details ? async () => json.details : null,
+    loadVectors: json.vectors ? async () => Int8Array.from(atob(json.vectors), (c) => c.charCodeAt(0)) : null,
   };
 }
 
@@ -91,6 +93,7 @@ export function datasetFromBinary(manifest, words, buffers) {
     neighborIndex: arrays.neighborIndex,
     neighborSimilarity: arrays.neighborSimilarity,
     loadDetails: null,
+    loadVectors: null,
   };
 }
 
@@ -111,5 +114,6 @@ export async function fetchDataset(manifestUrl, fetchFile = fetch) {
   const buffers = Object.fromEntries(BINARY_FIELDS.map(([key], n) => [key, loaded[n]]));
   const dataset = datasetFromBinary(manifest, words, buffers);
   if (manifest.files.details) dataset.loadDetails = async () => (await get(urlOf('details'))).json();
+  if (manifest.files.vectors) dataset.loadVectors = async () => new Int8Array(await (await get(urlOf('vectors'))).arrayBuffer());
   return dataset;
 }

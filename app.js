@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
 import { linkTo, readLink } from './link.js';
+import { closestItems, loadEmbedder } from './meaning.js';
 import { MAX_POINT_PIXELS, matchSize, pickPoint, pointSizing } from './picking.js';
 import { findMatches } from './search.js';
 
@@ -49,6 +50,7 @@ const PANEL_SPACE = 302; // px the panel takes on the left of a wide screen
 const MAX_WORD_LABELS = 70;
 const MAX_WORD_LABELS_FOCUSED = 60;
 const MAX_LISTED_MATCHES = 8; // search matches listed under the box; the map highlights them all
+const SEARCH_PAUSE_MS = 150; // how long typing must pause before a search by meaning
 const MAX_LISTED = 5000; // buttons in the "All … as a list" section, shared equally between groups
 
 const DESCRIPTION = `Position comes from an AI model; color is a ${data.autoGroups ? 'group found automatically' : 'category assigned by hand'}.`;
@@ -363,11 +365,20 @@ $('#lnote').textContent = LAYOUT_NOTES.tsne;
 
 // Search: typing highlights every match on the map and lists the first few.
 const searchBox = $('#q');
+const meaningBox = $('#meaning');
+let meaningRequest = null; // the promise of [embed, vectors], once turned on
+let meaningTimer = 0;
+let meaningTurn = 0; // counts changes to the search, so late results can be dropped
 
-/** Highlight the items containing the typed text, or stop searching if there is none. */
+/** Highlight the matches for the typed text, or stop searching if there is none. */
 function updateSearch() {
   searchBox.setCustomValidity('');
-  matches = findMatches(data.words, searchBox.value);
+  clearTimeout(meaningTimer);
+  meaningTurn++;
+  const byMeaning = meaningBox.checked && searchBox.value.trim() !== '';
+  // A search by meaning finishes later; until then the previous matches stay.
+  if (byMeaning) meaningTimer = setTimeout(searchByMeaning, SEARCH_PAUSE_MS);
+  else matches = findMatches(data.words, searchBox.value);
   focusGroup = -1;
   if (selected >= 0) {
     select(-1);
@@ -375,18 +386,66 @@ function updateSearch() {
   }
   updateLegend();
   updatePointStyles();
+  if (byMeaning) return;
+  if (!matches) {
+    $('#found').hidden = true;
+    return;
+  }
+  const count = matches.length === 1 ? `1 ${PAGE.item} contains` : `${matches.length || 'No'} ${PAGE.items} contain`;
+  const listed = matches.length > MAX_LISTED_MATCHES ? ` The first ${MAX_LISTED_MATCHES}:` : '';
+  listMatches(`${count} “${searchBox.value.trim()}”.${listed}`);
+}
 
-  $('#found').hidden = !matches;
-  $('#matches').replaceChildren(...(matches ?? []).slice(0, MAX_LISTED_MATCHES).map((i) => {
+/** List the first matches under the search box, below a message. */
+function listMatches(message) {
+  $('#found').hidden = false;
+  $('#count').textContent = message;
+  $('#matches').replaceChildren(...matches.slice(0, MAX_LISTED_MATCHES).map((i) => {
     const button = element('button', { textContent: data.words[i], title: data.words[i] });
     button.onclick = () => select(i);
     return button;
   }));
-  if (!matches) return;
-  const count = matches.length === 1 ? `1 ${PAGE.item} contains` : `${matches.length || 'No'} ${PAGE.items} contain`;
-  const listed = matches.length > MAX_LISTED_MATCHES ? ` The first ${MAX_LISTED_MATCHES}:` : '';
-  $('#count').textContent = `${count} “${searchBox.value.trim()}”.${listed}`;
 }
+
+// Search by meaning: offered only when the map has vectors. Nothing is downloaded until it is turned on.
+/** Load the model and the items' vectors, once, showing progress beside the checkbox. */
+async function loadMeaning() {
+  const note = $('#meaning-note');
+  try {
+    meaningRequest ??= Promise.all([
+      loadEmbedder((bytes) => { note.textContent = `Loading the search model… ${Math.round(bytes / 1e6)} MB`; }),
+      data.loadVectors(),
+    ]);
+    const loaded = await meaningRequest;
+    note.textContent = 'Search by meaning';
+    return loaded;
+  } catch (error) {
+    meaningRequest = null; // try again next time
+    note.textContent = `Search by meaning could not be loaded. ${error.message}`;
+    return null;
+  }
+}
+
+async function searchByMeaning() {
+  const turn = meaningTurn;
+  const query = searchBox.value.trim();
+  const loaded = await loadMeaning();
+  if (!loaded) return;
+  const [embed, vectors] = loaded;
+  const wanted = await embed(query);
+  if (turn !== meaningTurn) return; // the text changed meanwhile
+  matches = closestItems(wanted, vectors, MAX_LISTED_MATCHES).map((item) => item.index);
+  updatePointStyles();
+  listMatches(`Closest in meaning to “${query}”:`);
+}
+
+$('#meaning-option').hidden = !data.loadVectors;
+meaningBox.addEventListener('change', () => {
+  if (meaningBox.checked) loadMeaning();
+  matches = null; // those of the other kind of search
+  $('#found').hidden = true;
+  updateSearch();
+});
 
 function clearSearch() {
   searchBox.value = '';
@@ -395,7 +454,7 @@ function clearSearch() {
 
 searchBox.addEventListener('input', updateSearch);
 searchBox.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || !matches) return;
+  if (event.key !== 'Enter' || !matches || meaningBox.checked) return;
   // Enter goes to an item only when it is clear which one is meant; otherwise all stay highlighted.
   const isExact = matches.length > 0 && data.words[matches[0]].toLowerCase() === searchBox.value.trim().toLowerCase();
   if (isExact || matches.length === 1) select(matches[0]);

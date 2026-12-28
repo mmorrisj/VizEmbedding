@@ -8,6 +8,7 @@ Usage: python embed.py [--words words.json] [--out data.json] [--model NAME] [--
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
 import re
@@ -27,7 +28,7 @@ from sklearn.neighbors import NearestNeighbors
 if TYPE_CHECKING:
     import pyarrow as pa
 
-DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"  # meaning.js runs a browser version of this one
 DEFAULT_K = 8
 LAYOUT_RADIUS = 50  # scene units that the 95th-percentile point sits from the origin
 TSNE_PERPLEXITY = 18
@@ -560,6 +561,8 @@ def main(argv: list[str] | None = None) -> None:
                             E=E, near=near, method=method, pca=pca, nn_idx=nn_idx, nn_sim=nn_sim)
     if details:
         payload["details"] = details
+    if not args.embeddings and model == DEFAULT_MODEL:  # the page can search these by meaning
+        payload["vectors"] = base64.b64encode((E * 127).round().astype(np.int8).tobytes()).decode("ascii")
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))
     report(payload, E, pca_variance, nn_idx, nn_sim)

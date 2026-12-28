@@ -10,6 +10,7 @@ python build.py --split   a folder (dist/ by default) holding index.html plus th
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import json
 import re
@@ -39,7 +40,9 @@ DATA_FILES = {
     "neighborSimilarity": "nn_sim.i16.bin",
 }
 DATA_KEYS = ("model", "dims", "groups", "words", "group", "tsne", "pca", "kept", "nn")
-DETAILS_FILE = "details.json"  # only for maps with details; the page fetches it when first needed
+# Only for maps that have them; the page fetches these when first needed.
+DETAILS_FILE = "details.json"
+VECTORS_FILE = "vectors.i8.bin"
 LOCAL_IMPORT = re.compile(r"^import \{[^}]*\} from '\./([\w.-]+\.js)';[ \t]*\n", re.M)
 
 
@@ -116,6 +119,10 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
     details = data.get("details")
     if details and len(details["rows"]) != count:
         raise ValueError(f"data.json: details has {len(details['rows'])} rows, expected {count}")
+    vectors = base64.b64decode(data["vectors"]) if data.get("vectors") else None
+    if vectors and len(vectors) != count * data["dims"]:
+        raise ValueError(f"data.json: vectors has {len(vectors)} bytes, expected {count * data['dims']}")
+    optional = {**({"details": DETAILS_FILE} if details else {}), **({"vectors": VECTORS_FILE} if vectors else {})}
     groups = data["groups"]
     manifest = {
         "version": MANIFEST_VERSION,
@@ -130,7 +137,7 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
         "kept": data["kept"],
         "method": data.get("method", "tsne"),
         "autoGroups": data.get("autoGroups", False),
-        "files": {**DATA_FILES, "details": DETAILS_FILE} if details else DATA_FILES,
+        "files": {**DATA_FILES, **optional},
     }
     flat = lambda rows: [value for row in rows for value in row]
     files = {
@@ -144,6 +151,8 @@ def split_data(data: dict) -> tuple[dict, dict[str, bytes]]:
     }
     if details:
         files[DETAILS_FILE] = json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if vectors:
+        files[VECTORS_FILE] = vectors
     return manifest, files
 
 
@@ -170,7 +179,8 @@ def build_split(out: Path, data: Path = ROOT / "data.json", page: Path = ROOT / 
     template = (ROOT / "template.html").read_text(encoding="utf-8")
     index = render(template, bundle(ROOT / "app.js"), pointer, load_page(page))
     (out / DATA_DIR).mkdir(parents=True, exist_ok=True)
-    (out / DATA_DIR / DETAILS_FILE).unlink(missing_ok=True)  # an earlier build's must not be published by mistake
+    for name in (DETAILS_FILE, VECTORS_FILE):  # an earlier build's must not be published by mistake
+        (out / DATA_DIR / name).unlink(missing_ok=True)
     (out / "index.html").write_text(index, encoding="utf-8")
     for name, content in files.items():
         (out / DATA_DIR / name).write_bytes(content)
