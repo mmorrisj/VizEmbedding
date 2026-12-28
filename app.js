@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
 import { linkTo, readLink } from './link.js';
-import { MAX_POINT_PIXELS, pickPoint, pointSizing } from './picking.js';
+import { MAX_POINT_PIXELS, matchSize, pickPoint, pointSizing } from './picking.js';
+import { findMatches } from './search.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -47,7 +48,7 @@ const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
 const PANEL_SPACE = 302; // px the panel takes on the left of a wide screen
 const MAX_WORD_LABELS = 70;
 const MAX_WORD_LABELS_FOCUSED = 60;
-const MAX_SUGGESTIONS = 1000; // search suggestions offered at once
+const MAX_LISTED_MATCHES = 8; // search matches listed under the box; the map highlights them all
 const MAX_LISTED = 5000; // buttons in the "All … as a list" section, shared equally between groups
 
 const DESCRIPTION = `Position comes from an AI model; color is a ${data.autoGroups ? 'group found automatically' : 'category assigned by hand'}.`;
@@ -73,6 +74,7 @@ let layout = 'tsne';
 let selected = -1; // word index, or -1
 let hovered = -1; // word index, or -1
 let focusGroup = -1; // group index isolated via the legend, or -1
+let matches = null; // indices of the items the search found, or null when not searching
 let morph = null; // {start, from, to} while points move between layouts
 let flight = null; // {start, targetFrom, targetTo, cameraFrom, cameraTo} while the camera flies
 let needsFrame = true; // set whenever something visible changed; the loop skips idle frames
@@ -187,13 +189,17 @@ function updateNeighborLines() {
   attribute.needsUpdate = true;
 }
 
-/** Recompute each point's size and opacity from the current selection, hover and focus. */
+/** Recompute each point's size and opacity from the current selection, search, focus and hover. */
 function updatePointStyles() {
-  const highlighted = selected < 0 ? null : new Set([selected, ...neighborsOf(selected)]);
+  let highlighted = null;
+  if (selected >= 0) highlighted = new Set([selected, ...neighborsOf(selected)]);
+  else if (matches?.length) highlighted = new Set(matches);
+  const isSearch = selected < 0 && matches?.length > 0;
+  const highlightedSize = isSearch ? matchSize(matches.length, POINT) : POINT.size;
   for (let i = 0; i < COUNT; i++) {
     const on = highlighted ? highlighted.has(i) : focusGroup < 0 || data.group[i] === focusGroup;
     alphas[i] = on ? 1 : DIM_ALPHA;
-    sizes[i] = i === selected || i === hovered ? POINT.activeSize : POINT.size;
+    sizes[i] = i === selected || i === hovered ? POINT.activeSize : on ? highlightedSize : POINT.size;
   }
   pointGeometry.attributes.aAlpha.needsUpdate = true;
   pointGeometry.attributes.aSize.needsUpdate = true;
@@ -243,6 +249,7 @@ const legendButtons = data.groups.map((name, g) => {
   button.onclick = () => {
     const next = focusGroup === g ? -1 : g;
     select(-1);
+    clearSearch();
     focusGroup = next;
     updateLegend();
     updatePointStyles();
@@ -328,36 +335,46 @@ document.querySelectorAll('.seg button').forEach((b) => {
 });
 $('#lnote').textContent = LAYOUT_NOTES.tsne;
 
-// Search: an exact match selects as you type or pick; Enter also accepts a prefix.
+// Search: typing highlights every match on the map and lists the first few.
 const searchBox = $('#q');
-/** Offer the first items containing the typed text. Small maps offer every item once and let the browser filter. */
-function updateSuggestions() {
-  const query = searchBox.value.trim().toLowerCase();
-  const options = [];
-  for (let i = 0; i < COUNT && options.length < MAX_SUGGESTIONS; i++) {
-    if (data.words[i].toLowerCase().includes(query)) options.push(element('option', { value: data.words[i] }));
-  }
-  $('#dl').replaceChildren(...options);
-}
-updateSuggestions();
-if (COUNT > MAX_SUGGESTIONS) searchBox.addEventListener('input', updateSuggestions);
 
-function search(event) {
-  const query = searchBox.value.trim().toLowerCase();
-  if (!query) return;
-  const isEnter = event.key === 'Enter';
-  let match = data.words.findIndex((word) => word.toLowerCase() === query);
-  if (match < 0 && isEnter) match = data.words.findIndex((word) => word.toLowerCase().startsWith(query));
-  if (match >= 0) select(match);
-  // Pressing Enter also fires 'change' just after; that second call must not clear the message.
-  if (match < 0 && !isEnter) return;
-  searchBox.setCustomValidity(match < 0 ? `That ${PAGE.item} is not on this map` : '');
-  if (isEnter) searchBox.reportValidity();
+/** Highlight the items containing the typed text, or stop searching if there is none. */
+function updateSearch() {
+  searchBox.setCustomValidity('');
+  matches = findMatches(data.words, searchBox.value);
+  focusGroup = -1;
+  if (selected >= 0) {
+    select(-1);
+    flyHome(); // the matches may be anywhere, not just around the last selection
+  }
+  updateLegend();
+  updatePointStyles();
+
+  $('#found').hidden = !matches;
+  $('#matches').replaceChildren(...(matches ?? []).slice(0, MAX_LISTED_MATCHES).map((i) => {
+    const button = element('button', { textContent: data.words[i], title: data.words[i] });
+    button.onclick = () => select(i);
+    return button;
+  }));
+  if (!matches) return;
+  const count = matches.length === 1 ? `1 ${PAGE.item} contains` : `${matches.length || 'No'} ${PAGE.items} contain`;
+  const listed = matches.length > MAX_LISTED_MATCHES ? ` The first ${MAX_LISTED_MATCHES}:` : '';
+  $('#count').textContent = `${count} “${searchBox.value.trim()}”.${listed}`;
 }
-searchBox.addEventListener('change', search);
-searchBox.addEventListener('input', () => searchBox.setCustomValidity(''));
+
+function clearSearch() {
+  searchBox.value = '';
+  updateSearch();
+}
+
+searchBox.addEventListener('input', updateSearch);
 searchBox.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') search(event);
+  if (event.key !== 'Enter' || !matches) return;
+  // Enter goes to an item only when it is clear which one is meant; otherwise all stay highlighted.
+  const isExact = matches.length > 0 && data.words[matches[0]].toLowerCase() === searchBox.value.trim().toLowerCase();
+  if (isExact || matches.length === 1) select(matches[0]);
+  searchBox.setCustomValidity(matches.length ? '' : `That ${PAGE.item} is not on this map`);
+  searchBox.reportValidity();
 });
 
 // The "All … as a list" section: a keyboard-friendly alternative to clicking points.
@@ -427,6 +444,8 @@ canvas.addEventListener('pointerup', (event) => {
 });
 addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
+  // With an item open from a search, the first Escape goes back to the matches.
+  if (selected < 0) clearSearch();
   select(-1);
   flyHome();
 });
@@ -518,7 +537,7 @@ function updateLabels() {
   if (selected >= 0) {
     for (const j of neighborsOf(selected)) if (j !== hovered) placeWordLabel(j, 'w');
   } else {
-    if (focusGroup < 0) placeGroupLabels();
+    if (focusGroup < 0 && !matches?.length) placeGroupLabels();
     placeNearestWordLabels();
   }
   for (let n = labelsUsed; n < labelPool.length; n++) labelPool[n].style.display = 'none';

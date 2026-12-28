@@ -27,6 +27,11 @@ export function pointSizing(count, pixelRatio) {
   };
 }
 
+/** World size for `count` search matches: as on a map of only the matches, up to a selected point's size. */
+export function matchSize(count, sizing) {
+  return Math.min(pointSizing(count, 1).size, sizing.activeSize);
+}
+
 /** Radius of a point as drawn, in CSS px. Mirrors gl_PointSize in the vertex shader. */
 export function drawnRadius(size, pointScale, depth, pixelRatio, minPixels) {
   const diameter = Math.min(MAX_POINT_PIXELS, Math.max(minPixels, size * pointScale / depth));
