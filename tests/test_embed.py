@@ -477,3 +477,18 @@ def test_vectors_are_stored_for_the_model_the_page_can_run(tmp_path, monkeypatch
 def test_vectors_are_left_out_of_every_other_map(tmp_path, monkeypatch):
     assert "vectors" not in run_words(tmp_path, monkeypatch, "--model", "org/other")[0]
     assert "vectors" not in run_main(tmp_path, 12, "--k", "3")
+
+
+def test_search_by_meaning_stores_the_vectors_of_your_own_embeddings(tmp_path, monkeypatch):
+    monkeypatch.setattr(embed, "SEARCH_DIMS", 6)
+    payload = run_main(tmp_path, 12, "--search-by-meaning")
+    vectors = np.frombuffer(base64.b64decode(payload["vectors"]), dtype=np.int8).reshape(12, 6)
+    assert np.abs(vectors / 127 - unit_rows(12, 6)).max() <= 0.5 / 127 + 1e-6
+
+
+def test_search_by_meaning_refuses_vectors_of_another_model(tmp_path, monkeypatch, capsys):
+    with pytest.raises(ValueError, match="6 dimensions.*384"):
+        run_main(tmp_path, 12, "--search-by-meaning")
+    with pytest.raises(SystemExit):
+        run_words(tmp_path, monkeypatch, "--model", "org/other", "--search-by-meaning")
+    assert "--search-by-meaning needs" in capsys.readouterr().err

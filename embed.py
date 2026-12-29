@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"  # meaning.js runs a browser version of this one
+SEARCH_DIMS = 384  # the length of that model's vectors
 DEFAULT_K = 8
 LAYOUT_RADIUS = 50  # scene units that the 95th-percentile point sits from the origin
 TSNE_PERPLEXITY = 18
@@ -504,6 +505,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--details", nargs="+", metavar="COLUMN",
                         help="extra columns of the Parquet files or --labels CSV to show when an item is selected; "
                              "they become part of the page, so leave out anything its readers should not see")
+    parser.add_argument("--search-by-meaning", action="store_true",
+                        help=f"let the page search --embeddings by meaning. Only for vectors made with {DEFAULT_MODEL}, "
+                             "which become part of the page; words embedded with that model always have it")
     args = parser.parse_args(argv)
     if args.groups is not None and args.groups < 0:
         parser.error("--groups cannot be negative")
@@ -521,6 +525,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--embeddings and --labels must be used together, unless the embeddings are a .parquet file")
     if args.details and not args.embeddings:
         parser.error("--details needs --embeddings; words have no other columns")
+    if args.search_by_meaning and not args.embeddings and args.model not in (None, DEFAULT_MODEL):
+        parser.error(f"--search-by-meaning needs the default model, {DEFAULT_MODEL}")
     if args.embeddings and args.words:
         parser.error("--words cannot be combined with --embeddings; the names come with the embeddings")
 
@@ -538,6 +544,10 @@ def main(argv: list[str] | None = None) -> None:
         model = args.model or DEFAULT_MODEL
         words, group, groups = load_groups(args.words or "words.json")
         E = embed_words(words, model)
+    searchable = args.search_by_meaning if args.embeddings else model == DEFAULT_MODEL
+    if args.search_by_meaning and E.shape[1] != SEARCH_DIMS:
+        raise ValueError(f"these embeddings have {E.shape[1]} dimensions, but --search-by-meaning needs the "
+                         f"{SEARCH_DIMS} of {DEFAULT_MODEL}")
     details = load_details(sources, args.details) if args.details else None  # now, so mistakes show early
     method = args.layout
     if method == "auto":
@@ -561,7 +571,7 @@ def main(argv: list[str] | None = None) -> None:
                             E=E, near=near, method=method, pca=pca, nn_idx=nn_idx, nn_sim=nn_sim)
     if details:
         payload["details"] = details
-    if not args.embeddings and model == DEFAULT_MODEL:  # the page can search these by meaning
+    if searchable:
         payload["vectors"] = base64.b64encode((E * 127).round().astype(np.int8).tobytes()).decode("ascii")
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))

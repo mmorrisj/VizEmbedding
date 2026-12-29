@@ -5,10 +5,11 @@ const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers
 // A browser version of the model that made the vectors. Keep in step with DEFAULT_MODEL in embed.py.
 const SEARCH_MODEL = 'Xenova/all-MiniLM-L6-v2';
 const SEARCH_MODEL_REVISION = '751bff37182d3f1213fa05d7196b954e230abad9';
+export const MODEL_MEGABYTES = 30; // roughly what loading it downloads, with the library that runs it
 const VECTOR_SCALE = 127; // vectors are stored as 8-bit integers
 
 /**
- * Download the model (about 30 MB, which the browser may keep) and return a function giving a promise
+ * Download the model, which the browser may keep, and return a function giving a promise
  * of a text's unit vector. Calls onProgress with the number of bytes loaded so far.
  */
 export async function loadEmbedder(onProgress) {

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
 import { linkTo, readLink } from './link.js';
-import { closestItems, loadEmbedder } from './meaning.js';
+import { closestItems, loadEmbedder, MODEL_MEGABYTES } from './meaning.js';
 import { MAX_POINT_PIXELS, matchSize, pickPoint, pointSizing } from './picking.js';
 import { findMatches } from './search.js';
 
@@ -461,6 +461,8 @@ async function searchByMeaning() {
 }
 
 $('#meaning-option').hidden = !data.loadVectors;
+const searchMegabytes = Math.round(MODEL_MEGABYTES + (data.words.length * data.dims) / 1e6); // a byte per value
+$('#meaning-note').textContent = `Search by meaning (downloads about ${searchMegabytes} MB)`;
 meaningBox.addEventListener('change', () => {
   if (meaningBox.checked) loadMeaning();
   matches = null; // those of the other kind of search

@@ -42,7 +42,7 @@ details h3{font-size:12px;margin:10px 0 2px}details button{padding:1px 5px;font-
 <div id="labels" aria-hidden="true"></div>
 <aside id="panel">
 <h1>Word embedding map</h1><p id="sub"></p>
-<input id="q" placeholder="Search words, e.g. python" aria-label="Search words"><label id="meaning-option" class="note" hidden><input type="checkbox" id="meaning" autocomplete="off"><span id="meaning-note">Search by meaning (downloads about 30 MB)</span></label>
+<input id="q" placeholder="Search words, e.g. python" aria-label="Search words"><label id="meaning-option" class="note" hidden><input type="checkbox" id="meaning" autocomplete="off"><span id="meaning-note">Search by meaning</span></label>
 <div id="found" hidden><p id="count" role="status"></p><div id="matches"></div></div>
 <div class="seg"><button data-l="tsne" aria-pressed="true">Neighborhoods</button><button data-l="pca" aria-pressed="false">Raw projection</button></div>
 <p class="note" id="lnote"></p>
@@ -232,10 +232,11 @@ const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers
 // A browser version of the model that made the vectors. Keep in step with DEFAULT_MODEL in embed.py.
 const SEARCH_MODEL = 'Xenova/all-MiniLM-L6-v2';
 const SEARCH_MODEL_REVISION = '751bff37182d3f1213fa05d7196b954e230abad9';
+const MODEL_MEGABYTES = 30; // roughly what loading it downloads, with the library that runs it
 const VECTOR_SCALE = 127; // vectors are stored as 8-bit integers
 
 /**
- * Download the model (about 30 MB, which the browser may keep) and return a function giving a promise
+ * Download the model, which the browser may keep, and return a function giving a promise
  * of a text's unit vector. Calls onProgress with the number of bytes loaded so far.
  */
 async function loadEmbedder(onProgress) {
@@ -827,6 +828,8 @@ async function searchByMeaning() {
 }
 
 $('#meaning-option').hidden = !data.loadVectors;
+const searchMegabytes = Math.round(MODEL_MEGABYTES + (data.words.length * data.dims) / 1e6); // a byte per value
+$('#meaning-note').textContent = `Search by meaning (downloads about ${searchMegabytes} MB)`;
 meaningBox.addEventListener('change', () => {
   if (meaningBox.checked) loadMeaning();
   matches = null; // those of the other kind of search
