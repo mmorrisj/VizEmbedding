@@ -51,8 +51,8 @@ far away they are. Ticking the box downloads about 30 MB from jsDelivr and Huggi
 downloaded before that, not even by a link to such a search, and what is typed stays in the browser
 unless you share the page address, which includes it.
 
-Other maps don't offer it: the browser has to run the same model that made the embeddings, and
-`embed.py` stores the vectors it needs only for that one.
+It can also be turned on for [your own embeddings](#search-your-own-embeddings-by-meaning) if they
+came from the same model. No other model works, because the browser has to run the one that made them.
 
 ## Use your own embeddings
 
@@ -116,6 +116,22 @@ python embed.py --embeddings tickets.parquet --details text url
 These columns become part of the page and its data, so anyone who can open it can read them all.
 For more than a few thousand items with long text, use the split build, which loads them only when
 an item is first opened.
+
+### Search your own embeddings by meaning
+
+If your vectors were made with `sentence-transformers/all-MiniLM-L6-v2`, add `--search-by-meaning`:
+
+```
+python embed.py --embeddings tickets.parquet --search-by-meaning
+```
+
+- **Check the model.** `embed.py` can only check that the vectors have 384 dimensions. Vectors from
+  another model of that size are accepted, and the results are then nonsense.
+- **The vectors become part of the page.** Anyone who can open it can download them, and text can be
+  partly recovered from its embedding. Leave this off if the embedded text is more private than the
+  labels.
+- **It adds about 0.4 MB per 1,000 items.** For more than a few thousand, use the split build, which
+  loads them only when someone turns the search on.
 
 ### Items without groups
 
