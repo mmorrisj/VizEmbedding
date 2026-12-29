@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
 import { linkTo, readLink } from './link.js';
+import { distanceToFit } from './view.js';
 import { closestItems, loadEmbedder, MODEL_MEGABYTES } from './meaning.js';
 import { MAX_POINT_PIXELS, matchSize, pickPoint, pointSizing } from './picking.js';
 import { findMatches } from './search.js';
@@ -36,7 +37,8 @@ const MIXED_COLOR = '#c9c9c9';
 
 const FOV_DEGREES = 50;
 const HALF_FOV_TAN = Math.tan(Math.PI * (FOV_DEGREES / 2) / 180);
-const HOME_CAMERA = new THREE.Vector3(60, 40, 105);
+const HOME_CAMERA = new THREE.Vector3(60, 40, 105); // further out on screens too small for the map
+const MAP_RADIUS = 50; // LAYOUT_RADIUS in embed.py: 95% of the points are within it
 const FLY_DISTANCE = 48; // camera distance from a word after flying to it
 const FLY_MS = 900;
 const MORPH_MS = 1100;
@@ -47,6 +49,7 @@ const DIM_ALPHA = 0.13;
 
 const NARROW_SCREEN = 640; // px; below this the panel docks to the bottom
 const PANEL_SPACE = 302; // px the panel takes on the left of a wide screen
+const PANEL_SHARE = 0.42; // of a narrow screen's height, as in template.html
 const MAX_WORD_LABELS = 70;
 const MAX_WORD_LABELS_FOCUSED = 60;
 const MAX_LISTED_MATCHES = 8; // search matches listed under the box; the map highlights them all
@@ -79,6 +82,7 @@ let hovered = -1; // word index, or -1
 let focusGroup = -1; // group index isolated via the legend, or -1
 let matches = null; // indices of the items the search found, or null when not searching
 let morph = null; // {start, from, to} while points move between layouts
+let viewScale = 1; // how much further out the camera is than on a wide screen
 let flight = null; // {start, targetFrom, targetTo, cameraFrom, cameraTo} while the camera flies
 let needsFrame = true; // set whenever something visible changed; the loop skips idle frames
 let width = 0;
@@ -215,7 +219,7 @@ const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (2 - 2 * t) ** 3 / 
 
 function flyTo(wordIndex) {
   const target = new THREE.Vector3().fromArray(data.layouts[layout], wordIndex * 3);
-  const offset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(FLY_DISTANCE);
+  const offset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(FLY_DISTANCE * viewScale);
   flight = {
     start: performance.now(),
     targetFrom: controls.target.clone(),
@@ -231,7 +235,7 @@ function flyHome() {
     targetFrom: controls.target.clone(),
     targetTo: new THREE.Vector3(),
     cameraFrom: camera.position.clone(),
-    cameraTo: HOME_CAMERA.clone(),
+    cameraTo: HOME_CAMERA.clone().multiplyScalar(viewScale),
   };
 }
 
@@ -661,6 +665,13 @@ function resize() {
   // Shift the view so the scene is centred in the space the panel leaves free.
   if (width > NARROW_SCREEN) camera.setViewOffset(width, height, -PANEL_SPACE / 2, 0, width, height);
   else camera.setViewOffset(width, height, 0, height * 0.2, width, height);
+  // Keep the map in view on a narrow screen, and when a phone is turned, without undoing any zooming.
+  const isNarrow = width <= NARROW_SCREEN;
+  const fit = distanceToFit(MAP_RADIUS, isNarrow ? width : width - PANEL_SPACE,
+    isNarrow ? height * (1 - PANEL_SHARE) : height, height, HALF_FOV_TAN);
+  const nextScale = Math.max(1, fit / HOME_CAMERA.length());
+  camera.position.sub(controls.target).multiplyScalar(nextScale / viewScale).add(controls.target);
+  viewScale = nextScale;
   pointScale.value = height * renderer.getPixelRatio() / (2 * HALF_FOV_TAN);
   pickView.pointScale = pointScale.value;
   pickView.pixelRatio = renderer.getPixelRatio();
