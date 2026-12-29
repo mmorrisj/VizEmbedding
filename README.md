@@ -235,10 +235,11 @@ Two things to know first:
 | `link.js` | Turns the selected item, search and layout into a link and back; pure functions, imported by `app.js` |
 | `meaning.js` | Search by meaning: loads the model in the browser and finds the closest items; imported by `app.js` |
 | `search.js` | Finds items by name; a pure function, imported by `app.js` |
+| `view.js` | Works out how far away the camera must be for the map to fit the screen; a pure function, imported by `app.js` |
 | `picking.js` | Works out point sizes and which point is under the pointer; pure functions, imported by `app.js` |
 | `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
-| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `link.js`, `search.js`, `meaning.js` and `dataset.js` (Node) |
+| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `link.js`, `search.js`, `meaning.js`, `view.js` and `dataset.js` (Node) |
 
 ## Tests
 
@@ -249,7 +250,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-JavaScript (`picking.js`, `link.js`, `search.js`, `meaning.js` and `dataset.js`), with Node 18 or newer and nothing to install. One test
+JavaScript (`picking.js`, `link.js`, `search.js`, `meaning.js`, `view.js` and `dataset.js`), with Node 18 or newer and nothing to install. One test
 runs `build.py`, so `python3` must be on the path:
 
 ```

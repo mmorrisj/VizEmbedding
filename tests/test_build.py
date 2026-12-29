@@ -1,9 +1,11 @@
 import base64
 import json
+import re
 
 import pytest
 
 import build
+import embed
 
 PAGE = {"title": "T", "item": "word", "items": "words", "example": "", "description": "D."}
 TEMPLATE = "<script>const PAGE=/*PAGE*/;</script><script>const EMBEDDING_DATA=/*DATA*/;</script><script type=module>/*APP*/</script>"
@@ -229,3 +231,11 @@ def test_split_build_keeps_vectors_in_their_own_file(own_map):
         assert not exists or stored.read_bytes() == vectors
     with pytest.raises(ValueError, match="vectors"):
         build.split_data({**SMALL_DATA, "vectors": base64.b64encode(vectors[:-1]).decode()})
+
+
+def test_page_and_scripts_agree_on_the_map_and_panel_sizes():
+    app = (build.ROOT / "app.js").read_text(encoding="utf-8")
+    template = (build.ROOT / "template.html").read_text(encoding="utf-8")
+    assert f"MAP_RADIUS = {embed.LAYOUT_RADIUS};" in app
+    share = float(re.search(r"PANEL_SHARE = ([\d.]+);", app)[1])
+    assert f"max-height:{share:.0%}" in template
