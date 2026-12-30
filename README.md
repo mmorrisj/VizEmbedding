@@ -18,8 +18,8 @@ It needs internet access, because three.js loads from a CDN.
 
 ## Learn how it works
 
-[`training/`](training/README.md) teaches embeddings in five short lessons, with a 3D page and Python
-notebooks built on real news headlines.
+[Five short lessons](https://mmorrisj.github.io/VizEmbedding/lessons/) teach embeddings on a 3D map of
+2,000 real news headlines. Each has a Python notebook; see [`training/`](training/README.md).
 
 ## Change the words
 

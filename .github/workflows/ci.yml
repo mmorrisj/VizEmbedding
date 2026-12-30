@@ -60,7 +60,9 @@ jobs:
         with:
           python-version: "3.13"
       - name: Build the split site
-        run: python build.py --split --out _site
+        run: |
+          python build.py --split --out _site
+          python training/build_lessons.py --out _site/lessons/index.html
       # Deploying fails if Pages is off or set to deploy from a branch, so check first and skip
       # the deploy with a notice instead of turning main red.
       - name: Check whether GitHub Pages is set up for Actions

@@ -118,7 +118,7 @@ function quiz(q,opts,right,why){const out=el('p',{role:'status'}),d=el('div',{},
  const bs=opts.map((t,k)=>el('button',{className:'opt',onclick(){bs[k].classList.add(k===right?'yes':'no');if(k===right){bs.forEach(b=>b.disabled=true);out.textContent='Correct. '+why}else out.textContent='Not quite. Try another.'}},t));d.append(...bs,out);return d}
 const row=(j,s,nnText)=>el('button',{className:'nb',onclick:()=>select(j)},dot(color[j]),el('span',{},cur.text[j]),el('em',{},s.toFixed(2)));
 function details(i){const d=el('div');if(i<0)return d;d.append(el('h2',{},cur.text[i]));
- if(cur===sets.news)d.append(el('p',{className:'dim'},`${SEC[NEWS.section[i]]} · ${NEWS.dates[i]} · `,el('a',{href:NEWS.urls[i],target:'_blank',rel:'noopener'},'Read at the Guardian')));
+ if(cur===sets.news)d.append(el('p',{className:'dim'},`${SEC[NEWS.section[i]]} · ${NEWS.dates[i]} · `,el('a',{href:NEWS.urls[i],target:'_blank',rel:'noopener'},'Read at Wikinews'),` · ${NEWS.licenses[i]}`));
  const nn=near(i);d.append(dim(nn.length?`Nearest by ${view==='meaning'?'meaning':'shared keywords'}, with cosine similarity`:'No other headline shares a keyword with this one, so it has no neighbors.'),...nn.map(([j,s])=>row(j,s)),act('Back to the whole map',()=>{select(-1);home()}));return d}
 const selBox=()=>{const d=el('div',{id:'sel',hidden:true});onSelect=i=>{d.hidden=i<0;d.replaceChildren(details(i));if(i>=0&&d.getBoundingClientRect().top>innerHeight-120)d.scrollIntoView({block:'center'})};return d};
 const rnd=n=>Math.floor(Math.random()*n);
@@ -143,7 +143,7 @@ const LESSONS=[
     res.textContent=(j===best?'Yes, that is the nearest. ':'The model picked the green one. ')+`Score: ${won} of ${played}.`;select(i)}},NEWS.titles[j]));
   game.replaceChildren(dim('Which headline is nearest in meaning to:'),el('p',{},el('b',{},NEWS.titles[i])),...bs,res,act('New headline',round))};
  const s=selBox();round();
- return[P('These 2,000 points are real Guardian headlines, 250 from each of eight sections. Each headline became one embedding.'),
+ return[P('These 2,000 points are real Wikinews headlines, 250 from each of eight sections. Each headline became one embedding.'),
  P('To find similar headlines, compare embeddings with cosine similarity: 1 means the same direction, and 0 means unrelated. This is the idea behind semantic search.'),
  el('h2',{},'Try it'),game,s,legend(SEC),
  quiz('To find a headline’s nearest neighbors, why not just measure distance on this map?',['Distance in 3D is slower to compute','The map is a compressed copy, so many true neighbors end up apart','Cosine similarity only works on headlines'],1,`Only ${pct(S.meaning.kept)} of each headline’s true nearest neighbors are still its nearest in 3D. The scores here use all 384 numbers.`)]}},
@@ -157,25 +157,27 @@ const LESSONS=[
  el('h2',{},'Try it'),P('Switch methods and watch the same headlines rearrange.'),sw,stat,P('Then pick a headline the two methods disagree on, and switch back and forth.'),act('Show a disagreement',()=>select(ex[k++%ex.length])),s,legend(SEC),
  quiz(`With keywords, ${S.keywords.alone} headlines have no neighbors at all. Why?`,['They were written in another language','They share no keywords with any other headline','Their text is missing'],1,'TF-IDF sees “film” and “movie” as unrelated. Embeddings place them close together because they’re used in similar ways.')]}},
 {t:'Finding topics',nb:'04_finding_topics',go(){const G=NEWS.groups,nm=G.map((g,k)=>`Group ${k+1}`);const s=selBox(),list=el('div');let f=-1,mode='group';
- const top=G.map(g=>Math.max(...g.mix)/g.size),mixed=top.indexOf(Math.min(...top)),big=G[mixed],lead=big.mix.indexOf(Math.max(...big.mix));
+ const ob=G.findIndex(g=>g.terms.includes('dies')),from=G[ob].mix.filter(n=>n).length;
  const draw=()=>list.replaceChildren(...G.map((g,k)=>el('button',{className:'gr','aria-pressed':f===k,onclick(){f=f===k?-1:k;if(sel>=0)select(-1);mask=f<0?null:i=>NEWS.group[i]===f;style();draw()}},
   el('b',{},nm[k]),` · ${g.size} headlines · ${g.terms.join(', ')}`,el('span',{className:'bar',role:'img','aria-label':g.mix.map((n,q)=>`${SEC[q]} ${n}`).join(', ')},...g.mix.map((n,q)=>n?el('i',{title:`${SEC[q]}: ${n}`,style:`flex:${n};background:${COL[q]}`}):null)))));
  const paint=()=>{use('news','meaning',mode==='group'?NEWS.group:NEWS.section,mode==='group'?nm:SEC);mask=f<0?null:i=>NEWS.group[i]===f;style();onSelect(-1)};paint();draw();
- return[P('So far we used the Guardian’s section labels. What if you had none? Clustering finds groups using only the embeddings. Here, k-means was asked for eight groups and never saw the sections.'),
+ return[P('So far we used Wikinews’s own section labels. What if you had none? Clustering finds groups using only the embeddings. Here, k-means was asked for eight groups and never saw the sections.'),
  el('h2',{},'Try it'),P('Compare the groups it found with the real sections. Click a group to isolate it.'),seg([['Found groups','group'],['Real sections','section']],m=>{mode=m;paint()}),
  dim('Each bar shows which sections a group’s headlines came from.'),list,el('div',{className:'lg'},...SEC.map((t,g)=>el('span',{className:'dim',style:'display:flex;align-items:center;gap:6px;margin-right:8px'},dot(g),t))),s,
- quiz(`Group ${mixed+1} is the most mixed: its largest section, ${SEC[lead]}, is only ${big.mix[lead]} of ${big.size} headlines. What’s the best explanation?`,['K-means made an error and should be run again','Opinion is a way of writing, not a topic, so its headlines resemble many others','Those headlines have no embeddings'],1,'Clusters follow what the embeddings capture, which may not match your labels. Always read examples from a cluster before you name it.')]}},
+ quiz(`Group ${ob+1}’s top words are “${G[ob].terms.join(', ')}”, and its headlines come from ${from} different sections. What did k-means find?`,['A mistake, because no section matches it','A real theme that the sections don’t have: people’s deaths','Headlines that are too short to group'],1,'Clusters follow what the embeddings capture, which may not match your labels and can reveal something they miss. Always read examples from a cluster before you name it.')]}},
 {t:'When it goes wrong',nb:'05_when_it_goes_wrong',go(){use('news','meaning',NEWS.section,SEC);const M=NEWS.misplaced;let k=rnd(M.length);const note=el('p',{role:'status'}),s=selBox();
  const next=()=>{const i=M[k++%M.length],c={};NEWS.meaning.nn[i].forEach(([j])=>c[SEC[NEWS.section[j]]]=(c[SEC[NEWS.section[j]]]??0)+1);select(i);
   note.replaceChildren('Filed under ',el('b',{},SEC[NEWS.section[i]]),', but its neighbors are from '+Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`${t} (${n})`).join(', ')+'.')};
  return[P(`Embeddings are useful, not perfect. For ${M.length} of these 2,000 headlines, none of the eight nearest neighbors comes from the same section.`),
  P(`The map adds its own distortion. Squeezing 384 dimensions into 3 keeps only ${pct(S.meaning.kept)} of each headline’s true neighbors. Long lines between a headline and its neighbors show where the map had to compromise.`),
  el('h2',{},'Try it'),P('Look at some misplaced headlines. For each one, decide who is wrong: the model, the section label, or neither.'),act('Show a misplaced headline',next),note,s,legend(SEC),
- quiz('A Music headline sits among Business stories. What should you do first?',['Delete it as an outlier','Read it: it may really be about the business of music','Switch to a larger model'],1,'Many “errors” are texts that fit two categories. Reading examples tells you whether the problem is the model, the labels, or the question you asked.')]}}];
+ quiz('A Culture headline sits among Business stories. What should you do first?',['Delete it as an outlier','Read it: it may really be about business too','Switch to a larger model'],1,'Many “errors” are texts that fit two categories. Reading examples tells you whether the problem is the model, the labels, or the question you asked.')]}}];
 
+const ext=(t,href)=>el('a',{href,target:'_blank',rel:'noopener'},t);
+const credit=()=>el('p',{className:'dim',style:'margin-top:12px'},'Headlines by ',ext('Wikinews','https://en.wikinews.org/'),' contributors, selected and sorted for these lessons. Older ones are in the public domain; the rest are licensed under ',ext('CC BY 2.5','https://creativecommons.org/licenses/by/2.5/'),' or ',ext('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/'),'. Select a headline to see its source and license.');
 function open(n){history.replaceState(null,'','#'+(n+1));onSelect=()=>{};const L=LESSONS[n];
  $('nav').replaceChildren(...LESSONS.map((l,k)=>el('button',{'aria-current':k===n,'aria-label':`Lesson ${k+1}: ${l.t}`,title:l.t,onclick:()=>open(k)},String(k+1))));
- const body=L.go();$('#lesson').replaceChildren(el('h1',{},`${n+1}. ${L.t}`),...body,el('footer',{},P('Build it yourself in ',el('a',{href:`notebooks/${L.nb}.ipynb`},`notebooks/${L.nb}.ipynb`)),n<4?act(`Next: ${LESSONS[n+1].t}`,()=>open(n+1)):null));
+ const body=L.go();$('#lesson').replaceChildren(el('h1',{},`${n+1}. ${L.t}`),...body,el('footer',{},P('Build it yourself in ',el('a',{href:`https://github.com/mmorrisj/VizEmbedding/blob/main/training/notebooks/${L.nb}.ipynb`,target:'_blank',rel:'noopener'},`notebooks/${L.nb}.ipynb`)),n<4?act(`Next: ${LESSONS[n+1].t}`,()=>open(n+1)):null,credit()));
  $('#panel').scrollTop=0;home()}
 const fromHash=()=>Math.min(4,Math.max(0,(parseInt(location.hash.slice(1))||1)-1));
 addEventListener('hashchange',()=>open(fromHash()));open(fromHash());

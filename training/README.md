@@ -1,6 +1,6 @@
 # Training module: how machines read the news
 
-Five short lessons on embeddings for people who code in Python, using 2,000 real Guardian headlines.
+Five short lessons on embeddings for people who code in Python, using 2,000 real Wikinews headlines.
 Each lesson on the 3D page has a notebook in which you build what the page shows.
 
 | Lesson | Notebook |
@@ -11,27 +11,44 @@ Each lesson on the 3D page has a notebook in which you build what the page shows
 | 4. Finding topics | `notebooks/04_finding_topics.ipynb` |
 | 5. When it goes wrong | `notebooks/05_when_it_goes_wrong.ipynb` |
 
-## Set up
+## Take the lessons
 
-The headlines aren't in this repository, so create them first. From the repository's root:
+Open <https://mmorrisj.github.io/VizEmbedding/lessons/>. For the notebooks, run these from the
+repository's root:
 
 ```
 pip install -r training/requirements.txt
-python training/prepare_data.py
-python training/compute_news.py
-python training/build_lessons.py
+jupyter lab training/notebooks
 ```
 
-`prepare_data.py` downloads about 550 MB the first time. Then open `training/lessons.html` in a
-browser (it needs internet access for three.js), and start the notebooks with
-`jupyter lab training/notebooks`.
+To build the page yourself, run `python training/build_lessons.py` and open `training/lessons.html`.
+It needs internet access, because three.js loads from a CDN.
 
-## Data and rights
+## Data and credit
 
-The headlines come from the `Stefan171/TheGuardian-Articles` dataset on Hugging Face, which was
-scraped from theguardian.com. The rights to republish them have not been checked, so
-`training/data/` and `training/lessons.html` are ignored by Git. **`lessons.html` contains the
-headlines**, so check the rights before you host or share it. Article text is never kept.
+`data/headlines.csv` holds 2,000 headlines by [Wikinews](https://en.wikinews.org/) contributors, 250
+from each of eight sections. They were picked at random from articles filed under exactly one of
+those sections, and some section names were shortened. Each row has the link to its article and its
+license, following [Wikinews's copyright page](https://en.wikinews.org/wiki/Wikinews:Copyright):
+
+| Published | License |
+|---|---|
+| Before September 25, 2005 | Public domain |
+| Up to December 16, 2024 | [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/) |
+| After that | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+If you reuse the headlines, keep the credit to Wikinews and the links. No article text is included.
+Real news covers crime, war and disasters, so some headlines are upsetting.
+
+## Change the data
+
+```
+python training/prepare_data.py     # collects new headlines; slow, to respect Wikinews's rate limits
+python training/compute_news.py     # embeddings, neighbors, layouts and groups
+python training/build_lessons.py    # the page
+```
+
+Run `compute_news.py` again if the word map in the root `data.json` changes, because lesson 1 uses it.
 
 ## Tests
 
@@ -39,5 +56,5 @@ headlines**, so check the rights before you host or share it. Article text is ne
 pytest training/tests
 ```
 
-Tests that need the headlines or the model are skipped when those are missing, as they are in CI.
-Lesson 1 uses the repository's word map, and a test fails if a word the lesson mentions is removed.
+The notebooks are only run when the model's packages are installed, so CI skips them. A test fails if
+the saved lesson data no longer matches the headlines or the word map.

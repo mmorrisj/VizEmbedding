@@ -1,8 +1,9 @@
+import csv
 import json
 from pathlib import Path
 import numpy as np
 import pytest
-from compute_news import SHOWN, WORD_MAP, kept, lesson_words, neighbors
+from compute_news import SHOWN, WORD_KEYS, WORD_MAP, kept, lesson_words, neighbors
 
 
 def test_neighbors_exclude_self_and_sort():
@@ -37,15 +38,31 @@ def test_lesson_words_reports_missing_words():
         lesson_words({"words": ["cat"]}, FakeModel())
 
 
-SAVED = Path(__file__).parent.parent / "data/news.json"
+DATA = Path(__file__).parent.parent / "data"
 
 
-@pytest.mark.skipif(not SAVED.exists(), reason="run training/compute_news.py first")
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_saved_data_is_current():
+    """If this fails, run training/compute_news.py."""
+    news, words, word_map = load(DATA / "news.json"), load(DATA / "words.json"), load(WORD_MAP)
+    with open(DATA / "headlines.csv", encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert news["titles"] == [r["title"] for r in rows]
+    assert [news["sections"][s] for s in news["section"]] == [r["section"] for r in rows]
+    for ours, column in (("dates", "date"), ("urls", "url"), ("licenses", "license")):
+        assert news[ours] == [r[column] for r in rows]
+    assert {k: words[k] for k in WORD_KEYS} == {k: word_map[k] for k in WORD_KEYS}
+
+
 def test_saved_news():
-    d = json.loads(SAVED.read_text(encoding="utf-8"))
+    d = load(DATA / "news.json")
     n = len(d["titles"])
     assert n == 2000
     for m in ("meaning", "keywords"):
         assert np.isfinite(d[m]["pos"]).all() and np.shape(d[m]["pos"]) == (n, 3)
         assert all(i != j and s > 0 for i, nn in enumerate(d[m]["nn"]) for j, s in nn)
     assert sum(g["size"] for g in d["groups"]) == n
+    assert sum("dies" in g["terms"] for g in d["groups"]) == 1   # lesson 4's question is about this group

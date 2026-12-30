@@ -71,7 +71,7 @@ def main():
     P, Q = Parallel(n_jobs=2)(delayed(layout)(X) for X in (E, T))
 
     out = dict(sections=names, titles=df.title.tolist(), section=sec.tolist(),
-               dates=df.date.tolist(), urls=df.url.tolist(), stats={})
+               dates=df.date.tolist(), urls=df.url.tolist(), licenses=df.license.tolist(), stats={})
     for name, X, X3 in (("meaning", E, P), ("keywords", T, Q)):
         idx, score = neighbors(X)
         same = (sec[idx] == sec[:, None]) & (score > 0)

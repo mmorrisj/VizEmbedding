@@ -8,17 +8,16 @@ per lesson in which learners compute what the map shows.
 1. Text to numbers: what an embedding is, on the 278-word map
 2. Similarity: guess a headline's nearest neighbor, then reveal it
 3. Keywords vs. meaning: the same headlines under TF-IDF and embeddings
-4. Finding topics: k-means groups compared with the Guardian's sections
+4. Finding topics: k-means groups compared with Wikinews's own sections
 5. When it goes wrong: misplaced headlines, and what 384 -> 3 dimensions loses
 
 Each lesson has a short explanation, one thing to do on the map and a check question.
 
-**Data:** 2,000 Guardian headlines, 250 from each of 8 sections, from the locally cached
-`Stefan171/TheGuardian-Articles`. Trailing "| byline" is stripped because it gives Opinion away.
+**Data:** 2,000 Wikinews headlines, 250 from each of 8 sections. This replaced a scraped Guardian
+dataset on 2026-12-30, because Wikinews licenses its own articles for reuse.
 
-**Constraints:** this repo is public and the rights to republish the headlines have not been
-checked, so the headlines and the built page are generated locally and ignored by Git. Article
-text is never kept. Nothing shown may be simulated.
+**Constraints:** only headline, section, date, link and license are stored, never article text.
+Each headline shows its source and license. Nothing shown may be simulated.
 
 **Non-goals:** live news feeds, accounts, saved progress, training a model.
 
