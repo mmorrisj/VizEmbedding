@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How machines read the news: embeddings in five lessons</title>
+<style>
+:root{color-scheme:dark;--bg:#191919;--panel:#222;--line:#3a3a3a;--ink:#efefef;--dim:#a6a6a6;--blue:#338ced}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+canvas{position:fixed;inset:0;display:block;touch-action:none}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#labels span{position:absolute;left:0;top:0;white-space:nowrap;text-shadow:0 0 3px #191919,0 0 3px #191919,0 0 6px #191919}
+#labels .w{font-size:12px;color:#d4d4d4}#labels .g{font-size:16px;font-weight:600}#labels .s{font-size:14px;font-weight:600;color:#fff}
+#panel{position:fixed;left:0;top:0;bottom:0;width:400px;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:18px 20px 28px;overflow-wrap:break-word}
+nav{display:flex;gap:6px;margin-bottom:18px}nav button{flex:1;height:34px;border:1px solid var(--line);text-align:center}
+nav [aria-current=true]{background:var(--ink);color:#191919;font-weight:600}
+h1{font-size:23px;line-height:1.2;margin:0 0 10px}h2{font-size:15px;margin:22px 0 6px}p{margin:0 0 10px}.dim{color:var(--dim);font-size:13px}
+button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:left;border-radius:6px}
+button:hover{background:#343434}nav [aria-current=true]:hover{background:var(--ink)}:focus-visible{outline:2px solid #6aabf1;outline-offset:1px}
+a{color:#84b9f3}input{width:100%;padding:8px 10px;background:#191919;border:1px solid var(--line);border-radius:6px}
+.act{border:1px solid #5a5a5a;padding:7px 12px;margin:2px 6px 8px 0}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:4px 0 10px}.seg button{flex:1;text-align:center;padding:7px;border-radius:0}.seg [aria-pressed=true]{background:#454545}
+.opt{display:block;width:100%;border:1px solid var(--line);padding:8px 11px;margin-bottom:6px}.opt:disabled{cursor:default;color:var(--ink)}.opt.yes{border-color:#0aac23}.opt.no{border-color:#dc3c3d}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.lg{display:flex;flex-wrap:wrap;gap:2px 4px;margin:6px 0}.lg button{display:flex;align-items:center;gap:7px;padding:3px 8px;font-size:13px}.lg.f button:not([aria-pressed=true]){opacity:.45}
+.nb{display:grid;grid-template-columns:10px 1fr 34px;gap:9px;align-items:baseline;width:100%;padding:4px 6px;font-size:13px;line-height:1.35}
+.nb em{font-style:normal;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+#sel{border-top:1px solid var(--line);margin-top:18px;padding-top:14px}#sel h2{margin:0 0 4px;font-size:17px;line-height:1.3}
+.vec{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;margin:6px 0}.vec i{height:16px;border-radius:2px}
+.gr{display:block;width:100%;padding:7px 8px;font-size:13px}.gr b{font-size:14px}.bar{display:flex;gap:2px;height:8px;margin-top:5px}.bar i{border-radius:2px}.gr[aria-pressed=true]{background:#3a3a3a}
+footer{border-top:1px solid var(--line);margin-top:22px;padding-top:14px}
+#hint{position:fixed;right:16px;bottom:14px;color:var(--dim);font-size:12px;pointer-events:none}
+@media(max-width:760px){#panel{top:46%;width:auto;right:0;border-right:0;border-top:1px solid var(--line)}#hint{display:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body>
+<div id="labels" aria-hidden="true"></div>
+<main id="panel"><nav aria-label="Lessons"></nav><div id="lesson"></div></main>
+<div id="hint">Drag to rotate · scroll to zoom · click a point</div>
+<script>const WORDS=/*WORDS*/,NEWS=/*NEWS*/;</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const $=s=>document.querySelector(s),pct=x=>Math.round(x*100)+'%';
+const COL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263','#c9c9c9'];
+function el(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k in e&&k!=='style'?e[k]=v:e.setAttribute(k,v);e.append(...kids.filter(k=>k!=null));return e}
+const dot=c=>el('i',{className:'dot',style:`background:${COL[c]}`});
+const clip=(t,n=54)=>t.length>n?t.slice(0,n-1)+'…':t;
+
+/* ---------- 3D map ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#191919');
+const cam=new THREE.PerspectiveCamera(50,1,.1,1000),HOME=new THREE.Vector3(60,40,105);cam.position.copy(HOME);
+const ctl=new OrbitControls(cam,renderer.domElement);ctl.enableDamping=true;ctl.minDistance=4;ctl.maxDistance=280;
+ctl.autoRotate=!matchMedia('(prefers-reduced-motion: reduce)').matches;ctl.autoRotateSpeed=.4;ctl.addEventListener('start',()=>{ctl.autoRotate=false;fly=null});
+const geo=new THREE.BufferGeometry();
+const mat=new THREE.ShaderMaterial({transparent:true,uniforms:{h:{value:1}},
+ vertexShader:`attribute vec3 aCol;attribute float aSize,aAlpha;uniform float h;varying vec3 c;varying float a;
+ void main(){c=aCol;a=aAlpha;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(aSize*h/-m.z,4.,80.);}`,
+ fragmentShader:`varying vec3 c;varying float a;void main(){vec2 p=gl_PointCoord*2.-1.;float r=length(p);if(r>1.)discard;
+ float lit=.72+.4*max(0.,dot(normalize(vec3(p.x,-p.y,sqrt(1.-r*r))),normalize(vec3(-.4,.6,.8))));gl_FragColor=vec4(c*lit,a*smoothstep(1.,.96,r));}`});
+const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
+const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(48),3));
+const lines=new THREE.LineSegments(lg,new THREE.LineBasicMaterial({color:'#bdbdbd',transparent:true,opacity:.6}));lines.frustumCulled=false;scene.add(lines);
+
+const sets={words:{n:WORDS.words.length,text:WORDS.words,size:2,meaning:{pos:WORDS.tsne,nn:WORDS.nn}},
+ news:{n:NEWS.titles.length,text:NEWS.titles,size:1.15,meaning:NEWS.meaning,keywords:NEWS.keywords}};
+let cur,view='meaning',color=[],names=[],pos,col,size,alpha,scr,cent=[],sel=-1,hover=-1,mask=null,quiet=null,fly=null,morph=null;
+function use(name,v,colors,labels){const s=sets[name],fresh=cur!==s;color=colors;names=labels;mask=null;quiet=null;
+ if(fresh){cur=s;pos=new Float32Array(s[v].pos.flat());col=new Float32Array(s.n*3);size=new Float32Array(s.n);alpha=new Float32Array(s.n);scr=new Float32Array(s.n*3);morph=null;
+  for(const[n,a,k]of[['position',pos,3],['aCol',col,3],['aSize',size,1],['aAlpha',alpha,1]])geo.setAttribute(n,new THREE.BufferAttribute(a,k))}
+ else if(v!==view)morph={t0:performance.now(),from:pos.slice(),to:s[v].pos.flat()};
+ view=v;const c=new THREE.Color();for(let i=0;i<s.n;i++)c.set(COL[color[i]]).convertLinearToSRGB().toArray(col,i*3);geo.attributes.aCol.needsUpdate=true;
+ cent=names.map((_,g)=>{const a=s[v].pos.filter((_,i)=>color[i]===g),m=k=>a.map(p=>p[k]).sort((x,y)=>x-y)[a.length>>1]??0;return new THREE.Vector3(m(0),m(1),m(2))});
+ sel=-1;hover=-1;style()}
+const near=i=>cur[view].nn[i];
+function style(){const on=sel>=0?new Set([sel,...near(sel).map(x=>x[0])]):quiet;
+ for(let i=0;i<cur.n;i++){const y=on?on.has(i):!mask||mask(i);alpha[i]=y?1:.1;size[i]=cur.size*(i===sel||i===hover?1.8:on&&y?1.4:1)}
+ geo.attributes.aAlpha.needsUpdate=geo.attributes.aSize.needsUpdate=true;lines.visible=sel>=0}
+function flyTo(t,dist){const d=dist?cam.position.clone().sub(ctl.target).normalize().multiplyScalar(dist).add(t):HOME.clone();fly={t0:performance.now(),a:ctl.target.clone(),b:t,c:cam.position.clone(),d}}
+const home=()=>flyTo(new THREE.Vector3(),0);
+function select(i,move=true){sel=i;quiet=null;if(i>=0){ctl.autoRotate=false;if(move)flyTo(new THREE.Vector3(...cur[view].pos[i]),cur===sets.words?48:42)}style();onSelect(i)}
+let onSelect=()=>{};
+let W,H;function resize(){W=innerWidth;H=innerHeight;renderer.setSize(W,H);cam.aspect=W/H;W>760?cam.setViewOffset(W,H,-200,0,W,H):cam.setViewOffset(W,H,0,H*.27,W,H);mat.uniforms.h.value=H*renderer.getPixelRatio()/(2*Math.tan(Math.PI*25/180))}
+addEventListener('resize',resize);resize();
+function pick(x,y,r=14){let b=-1,bd=r*r;for(let i=0;i<cur.n;i++){if(scr[i*3+2]<0||alpha[i]<.5)continue;const d=(scr[i*3]-x)**2+(scr[i*3+1]-y)**2;if(d<bd){bd=d;b=i}}return b}
+const cv=renderer.domElement;let dn=null;
+cv.addEventListener('pointermove',e=>{if(e.buttons)return;const h=pick(e.clientX,e.clientY);if(h!==hover){hover=h;cv.style.cursor=h<0?'grab':'pointer';style()}});
+cv.addEventListener('pointerleave',()=>{hover=-1;style()});cv.addEventListener('pointerdown',e=>dn=[e.clientX,e.clientY]);
+cv.addEventListener('pointerup',e=>{if(!dn||Math.hypot(e.clientX-dn[0],e.clientY-dn[1])>5)return;const i=pick(e.clientX,e.clientY,e.pointerType==='touch'?26:14);if(i>=0)select(i);else if(sel>=0){select(-1);home()}});
+const pool=[],box=$('#labels'),v=new THREE.Vector3();
+function labels(){const used=[];let n=0;const left=W>760?400:0;
+ const put=(t,c,x,y,force)=>{const w=t.length*(c==='g'?9:c==='s'?7.6:6.6),h=c==='g'?22:17;if(x>W||x+w<left||y<0||y>H)return;
+  if(force&&x+w>W)x=Math.max(left+6,W-w-8);const r=[x,y-h/2,x+w,y+h/2];
+  if(!force&&(r[0]<left+4||used.some(u=>r[0]<u[2]&&r[2]>u[0]&&r[1]<u[3]&&r[3]>u[1])))return;used.push(r);
+  const s=pool[n]??=box.appendChild(el('span'));n++;if(s.textContent!==t)s.textContent=t;s.className=c;s.style.display='';s.style.transform=`translate(${x}px,${y}px) translateY(-50%)`};
+ const word=(i,c,f)=>scr[i*3+2]>0&&put(clip(cur.text[i]),c,scr[i*3]+5+Math.min(40,Math.max(2,size[i]*H/(4*Math.tan(Math.PI*25/180))/scr[i*3+2])),scr[i*3+1],f);
+ if(hover>=0)word(hover,'s',true);if(sel>=0&&sel!==hover)word(sel,'s',true);
+ if(sel>=0)near(sel).forEach(([j])=>j!==hover&&word(j,'w'));
+ else if(quiet)quiet.forEach(i=>i!==hover&&word(i,'w'));
+ else if(!morph){if(!mask)names.forEach((t,g)=>{if(!t)return;v.copy(cent[g]).project(cam);if(v.z<1)put(t,'g',(v.x+1)*W/2-t.length*4.5,(1-v.y)*H/2)});
+  const a=[];for(let i=0;i<cur.n;i++)if(scr[i*3+2]>0&&alpha[i]>.5&&i!==hover&&(cur===sets.words||scr[i*3+2]<45))a.push(i);
+  a.sort((x,y)=>scr[x*3+2]-scr[y*3+2]).slice(0,cur===sets.words?60:14).forEach(i=>word(i,'w'))}
+ for(;n<pool.length;n++)pool[n].style.display='none'}
+const ease=t=>t<.5?4*t*t*t:1-(2-2*t)**3/2,prog=(a,now,ms)=>Math.max(0,Math.min(1,(now-a.t0)/ms));
+renderer.setAnimationLoop(now=>{
+ if(morph){const t=prog(morph,now,1300),e=ease(t);for(let i=0;i<pos.length;i++)pos[i]=morph.from[i]+(morph.to[i]-morph.from[i])*e;geo.attributes.position.needsUpdate=true;if(t>=1)morph=null}
+ if(fly){const t=prog(fly,now,900),e=ease(t);ctl.target.lerpVectors(fly.a,fly.b,e);cam.position.lerpVectors(fly.c,fly.d,e);if(t>=1)fly=null}
+ ctl.update();cam.updateMatrixWorld();
+ for(let i=0;i<cur.n;i++){v.fromArray(pos,i*3);const d=v.distanceTo(cam.position);v.project(cam);scr[i*3]=(v.x+1)*W/2;scr[i*3+1]=(1-v.y)*H/2;scr[i*3+2]=v.z<1&&v.z>-1?d:-1}
+ if(sel>=0){const a=lg.attributes.position,nn=near(sel);a.array.fill(0);nn.forEach(([j],k)=>{a.array.set(pos.subarray(sel*3,sel*3+3),k*6);a.array.set(pos.subarray(j*3,j*3+3),k*6+3)});lg.setDrawRange(0,nn.length*2);a.needsUpdate=true}
+ labels();renderer.render(scene,cam)});
+
+/* ---------- lesson pieces ---------- */
+const P=(...k)=>el('p',{},...k),dim=t=>el('p',{className:'dim'},t),act=(t,f)=>el('button',{className:'act',onclick:f},t);
+const SEC=NEWS.sections,S=NEWS.stats;
+function legend(labels,count=labels.length){let f=-1;const d=el('div',{className:'lg'}),draw=()=>{d.className='lg'+(f<0?'':' f');d.replaceChildren(...labels.slice(0,count).map((t,g)=>el('button',{'aria-pressed':f===g,onclick(){f=f===g?-1:g;if(sel>=0)select(-1);mask=f<0?null:i=>color[i]===f;quiet=null;style();draw()}},dot(g),t)))};draw();return d}
+function seg(opts,on){const d=el('div',{className:'seg'});d.append(...opts.map(([t,val],k)=>el('button',{'aria-pressed':k===0,onclick(e){for(const b of d.children)b.setAttribute('aria-pressed',b===e.currentTarget);on(val)}},t)));return d}
+function quiz(q,opts,right,why){const out=el('p',{role:'status'}),d=el('div',{},el('h2',{},'Check yourself'),P(q));
+ const bs=opts.map((t,k)=>el('button',{className:'opt',onclick(){bs[k].classList.add(k===right?'yes':'no');if(k===right){bs.forEach(b=>b.disabled=true);out.textContent='Correct. '+why}else out.textContent='Not quite. Try another.'}},t));d.append(...bs,out);return d}
+const row=(j,s,nnText)=>el('button',{className:'nb',onclick:()=>select(j)},dot(color[j]),el('span',{},cur.text[j]),el('em',{},s.toFixed(2)));
+function details(i){const d=el('div');if(i<0)return d;d.append(el('h2',{},cur.text[i]));
+ if(cur===sets.news)d.append(el('p',{className:'dim'},`${SEC[NEWS.section[i]]} · ${NEWS.dates[i]} · `,el('a',{href:NEWS.urls[i],target:'_blank',rel:'noopener'},'Read at the Guardian')));
+ const nn=near(i);d.append(dim(nn.length?`Nearest by ${view==='meaning'?'meaning':'shared keywords'}, with cosine similarity`:'No other headline shares a keyword with this one, so it has no neighbors.'),...nn.map(([j,s])=>row(j,s)),act('Back to the whole map',()=>{select(-1);home()}));return d}
+const selBox=()=>{const d=el('div',{id:'sel',hidden:true});onSelect=i=>{d.hidden=i<0;d.replaceChildren(details(i));if(i>=0&&d.getBoundingClientRect().top>innerHeight-120)d.scrollIntoView({block:'center'})};return d};
+const rnd=n=>Math.floor(Math.random()*n);
+
+const LESSONS=[
+{t:'Text to numbers',nb:'01_text_to_numbers',go(){use('words','meaning',WORDS.group,WORDS.groups.map((g,k)=>WORDS.mixed[k]?'':g));
+ const strip=el('div'),max=.15,mix=x=>{const t=Math.min(1,Math.abs(x)/max),a=[56,56,56],b=x<0?[235,98,99]:[51,140,237];return`rgb(${a.map((p,k)=>Math.round(p+(b[k]-p)*t))})`};
+ const show=w=>{const i=WORDS.words.indexOf(w);select(i)};
+ const s=selBox(),base=onSelect;onSelect=i=>{base(i);strip.replaceChildren();if(i<0)return;
+  strip.append(dim(`The first 48 of ${WORDS.dims} numbers for “${WORDS.words[i]}”. Blue is positive, red is negative.`),el('div',{className:'vec',role:'img','aria-label':'Vector values: '+WORDS.vec[i].join(', ')},...WORDS.vec[i].map(x=>el('i',{style:`background:${mix(x)}`,title:x.toFixed(2)}))))};
+ return[P(`A model can't compare words directly, so it turns each one into a list of numbers called an embedding. This model, ${WORDS.model}, uses ${WORDS.dims} numbers per text.`),
+ P('It learned those numbers from how people use language. Words used in similar ways get similar lists, so they land near each other on this map.'),
+ el('h2',{},'Try it'),P('Some words have two meanings. Guess which neighborhood each one landed in, then look.'),
+ ...['python','jaguar','turkey','bat'].map(w=>act(w,()=>show(w))),strip,s,legend(WORDS.groups),
+ quiz('“python” and “programming” score 0.61. What does that tell you?',['They share 61% of their letters','Their lists of numbers point in a similar direction','61% of Python is programming'],1,'Cosine similarity measures the angle between two vectors. It ignores spelling, although “bat” landing next to “battery” shows that spelling can still leak into what the model learned.')]}},
+{t:'Similarity',nb:'02_similarity',go(){use('news','meaning',NEWS.section,SEC);
+ const game=el('div');let won=0,played=0;
+ const round=()=>{let i;do i=rnd(sets.news.n);while(NEWS.meaning.nn[i][0][1]<.45);const best=NEWS.meaning.nn[i][0][0],close=new Set(NEWS.meaning.nn[i].map(x=>x[0])),opts=[best];
+  while(opts.length<4){const j=rnd(sets.news.n);if(j===i||close.has(j)||opts.includes(j)||(opts.length===1&&NEWS.section[j]!==NEWS.section[i]))continue;opts.push(j)}
+  opts.sort(()=>Math.random()-.5);if(sel>=0)select(-1);mask=null;quiet=new Set([i,...opts]);style();home();
+  const res=el('p',{role:'status'}),bs=opts.map(j=>el('button',{className:'opt',onclick(){played++;if(j===best)won++;bs.forEach((b,k)=>{b.disabled=true;if(opts[k]===best)b.classList.add('yes');else if(opts[k]===j)b.classList.add('no')});
+    res.textContent=(j===best?'Yes, that is the nearest. ':'The model picked the green one. ')+`Score: ${won} of ${played}.`;select(i)}},NEWS.titles[j]));
+  game.replaceChildren(dim('Which headline is nearest in meaning to:'),el('p',{},el('b',{},NEWS.titles[i])),...bs,res,act('New headline',round))};
+ const s=selBox();round();
+ return[P('These 2,000 points are real Guardian headlines, 250 from each of eight sections. Each headline became one embedding.'),
+ P('To find similar headlines, compare embeddings with cosine similarity: 1 means the same direction, and 0 means unrelated. This is the idea behind semantic search.'),
+ el('h2',{},'Try it'),game,s,legend(SEC),
+ quiz('To find a headline’s nearest neighbors, why not just measure distance on this map?',['Distance in 3D is slower to compute','The map is a compressed copy, so many true neighbors end up apart','Cosine similarity only works on headlines'],1,`Only ${pct(S.meaning.kept)} of each headline’s true nearest neighbors are still its nearest in 3D. The scores here use all 384 numbers.`)]}},
+{t:'Keywords vs. meaning',nb:'03_keywords_vs_meaning',go(){use('news','keywords',NEWS.section,SEC);
+ const same=(m,i)=>NEWS[m].nn[i].filter(([j])=>NEWS.section[j]===NEWS.section[i]).length;
+ const ex=[...Array(sets.news.n).keys()].filter(i=>NEWS.keywords.nn[i].length===8).sort((a,b)=>(same('meaning',b)-same('keywords',b))-(same('meaning',a)-same('keywords',a))).slice(0,25);let k=0;
+ const stat=el('p'),say=()=>stat.replaceChildren(el('b',{},pct(S[view].same)),` of each headline’s eight nearest neighbors come from its own section. Chance would be about 12%.`);
+ const s=selBox();say();
+ const sw=seg([['Keywords','keywords'],['Meaning','meaning']],m=>{const i=sel;use('news',m,NEWS.section,SEC);say();if(i>=0)select(i);else onSelect(-1)});
+ return[P('Before embeddings, the usual method was TF-IDF: count the words in each text, and give rare words more weight. It’s fast and easy to explain, but it only matches exact words.'),
+ el('h2',{},'Try it'),P('Switch methods and watch the same headlines rearrange.'),sw,stat,P('Then pick a headline the two methods disagree on, and switch back and forth.'),act('Show a disagreement',()=>select(ex[k++%ex.length])),s,legend(SEC),
+ quiz(`With keywords, ${S.keywords.alone} headlines have no neighbors at all. Why?`,['They were written in another language','They share no keywords with any other headline','Their text is missing'],1,'TF-IDF sees “film” and “movie” as unrelated. Embeddings place them close together because they’re used in similar ways.')]}},
+{t:'Finding topics',nb:'04_finding_topics',go(){const G=NEWS.groups,nm=G.map((g,k)=>`Group ${k+1}`);const s=selBox(),list=el('div');let f=-1,mode='group';
+ const top=G.map(g=>Math.max(...g.mix)/g.size),mixed=top.indexOf(Math.min(...top)),big=G[mixed],lead=big.mix.indexOf(Math.max(...big.mix));
+ const draw=()=>list.replaceChildren(...G.map((g,k)=>el('button',{className:'gr','aria-pressed':f===k,onclick(){f=f===k?-1:k;if(sel>=0)select(-1);mask=f<0?null:i=>NEWS.group[i]===f;style();draw()}},
+  el('b',{},nm[k]),` · ${g.size} headlines · ${g.terms.join(', ')}`,el('span',{className:'bar',role:'img','aria-label':g.mix.map((n,q)=>`${SEC[q]} ${n}`).join(', ')},...g.mix.map((n,q)=>n?el('i',{title:`${SEC[q]}: ${n}`,style:`flex:${n};background:${COL[q]}`}):null)))));
+ const paint=()=>{use('news','meaning',mode==='group'?NEWS.group:NEWS.section,mode==='group'?nm:SEC);mask=f<0?null:i=>NEWS.group[i]===f;style();onSelect(-1)};paint();draw();
+ return[P('So far we used the Guardian’s section labels. What if you had none? Clustering finds groups using only the embeddings. Here, k-means was asked for eight groups and never saw the sections.'),
+ el('h2',{},'Try it'),P('Compare the groups it found with the real sections. Click a group to isolate it.'),seg([['Found groups','group'],['Real sections','section']],m=>{mode=m;paint()}),
+ dim('Each bar shows which sections a group’s headlines came from.'),list,el('div',{className:'lg'},...SEC.map((t,g)=>el('span',{className:'dim',style:'display:flex;align-items:center;gap:6px;margin-right:8px'},dot(g),t))),s,
+ quiz(`Group ${mixed+1} is the most mixed: its largest section, ${SEC[lead]}, is only ${big.mix[lead]} of ${big.size} headlines. What’s the best explanation?`,['K-means made an error and should be run again','Opinion is a way of writing, not a topic, so its headlines resemble many others','Those headlines have no embeddings'],1,'Clusters follow what the embeddings capture, which may not match your labels. Always read examples from a cluster before you name it.')]}},
+{t:'When it goes wrong',nb:'05_when_it_goes_wrong',go(){use('news','meaning',NEWS.section,SEC);const M=NEWS.misplaced;let k=rnd(M.length);const note=el('p',{role:'status'}),s=selBox();
+ const next=()=>{const i=M[k++%M.length],c={};NEWS.meaning.nn[i].forEach(([j])=>c[SEC[NEWS.section[j]]]=(c[SEC[NEWS.section[j]]]??0)+1);select(i);
+  note.replaceChildren('Filed under ',el('b',{},SEC[NEWS.section[i]]),', but its neighbors are from '+Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`${t} (${n})`).join(', ')+'.')};
+ return[P(`Embeddings are useful, not perfect. For ${M.length} of these 2,000 headlines, none of the eight nearest neighbors comes from the same section.`),
+ P(`The map adds its own distortion. Squeezing 384 dimensions into 3 keeps only ${pct(S.meaning.kept)} of each headline’s true neighbors. Long lines between a headline and its neighbors show where the map had to compromise.`),
+ el('h2',{},'Try it'),P('Look at some misplaced headlines. For each one, decide who is wrong: the model, the section label, or neither.'),act('Show a misplaced headline',next),note,s,legend(SEC),
+ quiz('A Music headline sits among Business stories. What should you do first?',['Delete it as an outlier','Read it: it may really be about the business of music','Switch to a larger model'],1,'Many “errors” are texts that fit two categories. Reading examples tells you whether the problem is the model, the labels, or the question you asked.')]}}];
+
+function open(n){history.replaceState(null,'','#'+(n+1));onSelect=()=>{};const L=LESSONS[n];
+ $('nav').replaceChildren(...LESSONS.map((l,k)=>el('button',{'aria-current':k===n,'aria-label':`Lesson ${k+1}: ${l.t}`,title:l.t,onclick:()=>open(k)},String(k+1))));
+ const body=L.go();$('#lesson').replaceChildren(el('h1',{},`${n+1}. ${L.t}`),...body,el('footer',{},P('Build it yourself in ',el('a',{href:`notebooks/${L.nb}.ipynb`},`notebooks/${L.nb}.ipynb`)),n<4?act(`Next: ${LESSONS[n+1].t}`,()=>open(n+1)):null));
+ $('#panel').scrollTop=0;home()}
+const fromHash=()=>Math.min(4,Math.max(0,(parseInt(location.hash.slice(1))||1)-1));
+addEventListener('hashchange',()=>open(fromHash()));open(fromHash());
+</script></body></html>
