@@ -18,3 +18,9 @@ def test_page_credits_wikinews(tmp_path):
     for text in ("https://en.wikinews.org/", "licenses/by/2.5/", "licenses/by/4.0/"):
         assert text in page
     assert "Guardian" not in page.split("<script>const WORDS=")[0] + page.split('<script type="module">')[1]
+
+
+def test_last_lesson_links_to_the_news_map():
+    template = (HERE / "lessons_template.html").read_text(encoding="utf-8")
+    after_last_lesson = template.split("n<4?act(")[1].split("credit()")[0]
+    assert "https://mmorrisj.github.io/VizEmbedding/news/" in after_last_lesson
