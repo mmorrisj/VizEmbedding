@@ -1,5 +1,4 @@
 -r ../requirements.txt
-huggingface_hub
 joblib
 jupyterlab
 matplotlib
