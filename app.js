@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SIMILARITY_SCALE, datasetFromJson, fetchDataset } from './dataset.js';
+import { fitLabel } from './labels.js';
 import { linkTo, readLink } from './link.js';
 import { distanceToFit } from './view.js';
 import { closestItems, loadEmbedder, MODEL_MEGABYTES } from './meaning.js';
@@ -573,6 +574,7 @@ const LABEL_STYLES = {
   s: { charWidth: 8.5, height: 17 }, // selected or hovered word
   w: { charWidth: 7, height: 17 }, // ordinary word
 };
+const LABEL_MARGIN = 8; // px kept free at the screen's edge
 const labelLayer = $('#labels');
 const labelPool = []; // spans, reused between frames
 const placedRects = []; // [left, top, right, bottom] of labels placed this frame
@@ -608,7 +610,15 @@ function placeWordLabel(i, kind, force = false) {
   if (distance <= 0) return;
   // Start the text just right of the point's drawn radius.
   const radius = Math.min(45, Math.max(2.5, sizes[i] * height / (4 * HALF_FOV_TAN) / distance));
-  placeLabel(data.words[i], kind, screen[i * 3] + 5 + radius, screen[i * 3 + 1], force);
+  const x = screen[i * 3] + 5 + radius;
+  if (x > width) return;
+  const { charWidth, height: labelHeight } = LABEL_STYLES[kind];
+  const left = width <= NARROW_SCREEN ? LABEL_MARGIN : panelRect.right + LABEL_MARGIN;
+  const label = fitLabel(data.words[i], x, charWidth, left, width - LABEL_MARGIN, force);
+  if (!label) return;
+  // A label that had to move left would cover its point, so it goes just below.
+  const y = screen[i * 3 + 1] + (label.x < x ? radius + labelHeight / 2 + 2 : 0);
+  placeLabel(label.text, kind, label.x, y, force);
 }
 
 /** The median position of each group's words, per layout: where its name is drawn. */

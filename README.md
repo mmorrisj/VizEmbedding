@@ -238,6 +238,7 @@ Two things to know first:
 | `template.html` | The page's HTML and CSS, with placeholders for the script and data |
 | `app.js` | The three.js code: scene, labels and the side panel |
 | `dataset.js` | Loads the data, inlined or from the split build's binary files, into typed arrays |
+| `labels.js` | Shortens or moves names so they fit on the screen; a pure function, imported by `app.js` |
 | `link.js` | Turns the selected item, search and layout into a link and back; pure functions, imported by `app.js` |
 | `meaning.js` | Search by meaning: loads the model in the browser and finds the closest items; imported by `app.js` |
 | `search.js` | Finds items by name; a pure function, imported by `app.js` |
@@ -246,7 +247,7 @@ Two things to know first:
 | `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
 | `training/` | The training module: lessons, notebooks and their tests |
-| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `link.js`, `search.js`, `meaning.js`, `view.js` and `dataset.js` (Node) |
+| `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `labels.js`, `link.js`, `search.js`, `meaning.js`, `view.js` and `dataset.js` (Node) |
 
 ## Tests
 

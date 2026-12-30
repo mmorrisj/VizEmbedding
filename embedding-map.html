@@ -188,6 +188,30 @@ async function fetchDataset(manifestUrl, fetchFile = fetch) {
   return dataset;
 }
 // ---- end of dataset.js
+// ---- inlined from labels.js
+// Fits label text on the screen. A pure function, imported by app.js and tested by
+// tests/labels.test.js.
+
+const MAX_LABEL = 40; // characters of an ordinary label
+const MIN_SHORTENED = 12; // a name cut shorter than this says too little to show
+
+const shorten = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`);
+
+/**
+ * The text and left edge of a label that starts at `x`, or null if there is no room for it.
+ * `left` and `right` bound the free part of the screen in px. A label to `keep` stays as whole as
+ * the screen allows, and moves left if it has to.
+ */
+function fitLabel(text, x, charWidth, left, right, keep) {
+  if (keep) {
+    const kept = shorten(text, Math.floor((right - left) / charWidth));
+    return { text: kept, x: Math.min(x, right - kept.length * charWidth) };
+  }
+  const length = Math.min(MAX_LABEL, Math.floor((right - x) / charWidth));
+  if (text.length > length && length < MIN_SHORTENED) return null;
+  return { text: shorten(text, length), x };
+}
+// ---- end of labels.js
 // ---- inlined from link.js
 // Links to a view of the map, kept in the page address after "#", for example "#item=bat&view=raw" or
 // "#search=something+to+eat&by=meaning". Pure functions, imported by app.js.
@@ -962,6 +986,7 @@ const LABEL_STYLES = {
   s: { charWidth: 8.5, height: 17 }, // selected or hovered word
   w: { charWidth: 7, height: 17 }, // ordinary word
 };
+const LABEL_MARGIN = 8; // px kept free at the screen's edge
 const labelLayer = $('#labels');
 const labelPool = []; // spans, reused between frames
 const placedRects = []; // [left, top, right, bottom] of labels placed this frame
@@ -997,7 +1022,15 @@ function placeWordLabel(i, kind, force = false) {
   if (distance <= 0) return;
   // Start the text just right of the point's drawn radius.
   const radius = Math.min(45, Math.max(2.5, sizes[i] * height / (4 * HALF_FOV_TAN) / distance));
-  placeLabel(data.words[i], kind, screen[i * 3] + 5 + radius, screen[i * 3 + 1], force);
+  const x = screen[i * 3] + 5 + radius;
+  if (x > width) return;
+  const { charWidth, height: labelHeight } = LABEL_STYLES[kind];
+  const left = width <= NARROW_SCREEN ? LABEL_MARGIN : panelRect.right + LABEL_MARGIN;
+  const label = fitLabel(data.words[i], x, charWidth, left, width - LABEL_MARGIN, force);
+  if (!label) return;
+  // A label that had to move left would cover its point, so it goes just below.
+  const y = screen[i * 3 + 1] + (label.x < x ? radius + labelHeight / 2 + 2 : 0);
+  placeLabel(label.text, kind, label.x, y, force);
 }
 
 /** The median position of each group's words, per layout: where its name is drawn. */
