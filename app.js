@@ -55,6 +55,7 @@ const MAX_WORD_LABELS_FOCUSED = 60;
 const MAX_LISTED_MATCHES = 8; // search matches listed under the box; the map highlights them all
 const ADDRESS_PAUSE_MS = 400; // the same for the page address, which browsers limit how often a page may change
 const SEARCH_PAUSE_MS = 150; // how long typing must pause before a search by meaning
+const LONG_NAME = 30; // characters; the panel is laid out for titles if any name is longer
 const MAX_LISTED = 5000; // buttons in the "All … as a list" section, shared equally between groups
 
 const DESCRIPTION = `Position comes from an AI model; color is a ${data.autoGroups ? 'group found automatically' : 'category assigned by hand'}.`;
@@ -247,6 +248,7 @@ function element(tag, properties = {}, children = []) {
   return node;
 }
 
+$('#panel').classList.toggle('long', data.words.some((name) => name.length > LONG_NAME));
 $('#sub').textContent = `${COUNT} ${PAGE.items} placed by meaning. ${PAGE.description || DESCRIPTION}`;
 
 const legendButtons = data.groups.map((name, g) => {
@@ -350,7 +352,7 @@ function select(wordIndex) {
     const similarity = data.neighborSimilarity[wordIndex * NEIGHBOR_COUNT + k] / SIMILARITY_SCALE;
     const fill = element('i');
     fill.style.width = `${Math.max(0, similarity * 100)}%`;
-    const row = element('button', { className: 'nb' }, [
+    const row = element('button', { className: 'nb', title: data.words[j] }, [
       element('span', { textContent: data.words[j] }),
       element('b', {}, [fill]),
       element('em', { textContent: similarity.toFixed(2) }),
@@ -426,7 +428,7 @@ function listMatches(message) {
   $('#found').hidden = false;
   $('#count').textContent = message;
   $('#matches').replaceChildren(...(matches ?? []).slice(0, MAX_LISTED_MATCHES).map((i) => {
-    const button = element('button', { textContent: data.words[i], title: data.words[i] });
+    const button = element('button', { title: data.words[i] }, [element('span', { textContent: data.words[i] })]);
     button.onclick = () => select(i);
     return button;
   }));
