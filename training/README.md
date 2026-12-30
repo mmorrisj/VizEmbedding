@@ -38,7 +38,11 @@ license, following [Wikinews's copyright page](https://en.wikinews.org/wiki/Wiki
 | After that | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 If you reuse the headlines, keep the credit to Wikinews and the links. No article text is included.
-Real news covers crime, war and disasters, so some headlines are upsetting.
+
+Headlines about sexual violence, harm to children, murder, suicide and graphic violence are left out
+by `prepare_data.py`, using a word list (`HARSH`) and titles picked by hand (`HARSH_TITLES`). Some may
+still slip through, and everyday reports of war, disasters, crime and deaths stay in, so read through
+the headlines if your learners are young.
 
 ## Change the data
 
