@@ -1,0 +1,8 @@
+-r ../requirements.txt
+huggingface_hub
+joblib
+jupyterlab
+matplotlib
+pandas
+pytest>=8
+scipy

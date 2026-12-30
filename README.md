@@ -16,6 +16,11 @@ It needs internet access, because three.js loads from a CDN.
   <https://mmorrisj.github.io/VizEmbedding/#item=bat> or
   <https://mmorrisj.github.io/VizEmbedding/#search=something+to+eat&by=meaning>
 
+## Learn how it works
+
+[`training/`](training/README.md) teaches embeddings in five short lessons, with a 3D page and Python
+notebooks built on real news headlines.
+
 ## Change the words
 
 Edit `words.json`, which maps each category name to a list of words or phrases. You can add,
@@ -239,6 +244,7 @@ Two things to know first:
 | `picking.js` | Works out point sizes and which point is under the pointer; pure functions, imported by `app.js` |
 | `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
+| `training/` | The training module: lessons, notebooks and their tests |
 | `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `link.js`, `search.js`, `meaning.js`, `view.js` and `dataset.js` (Node) |
 
 ## Tests
