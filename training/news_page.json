@@ -1,0 +1,7 @@
+{
+  "title": "Wikinews headline map",
+  "item": "headline",
+  "items": "headlines",
+  "example": "election",
+  "description": "Headlines by Wikinews contributors; select one for its article and license. Position comes from an AI model; color is the Wikinews section."
+}

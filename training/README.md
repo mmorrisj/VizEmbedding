@@ -21,6 +21,9 @@ pip install -r training/requirements.txt
 jupyter lab training/notebooks
 ```
 
+To look around freely, open the map of all the headlines at
+<https://mmorrisj.github.io/VizEmbedding/news/>. It can be searched by text or by meaning.
+
 To build the page yourself, run `python training/build_lessons.py` and open `training/lessons.html`.
 It needs internet access, because three.js loads from a CDN.
 
@@ -50,6 +53,7 @@ the headlines if your learners are young.
 python training/prepare_data.py     # collects new headlines; slow, to respect Wikinews's rate limits
 python training/compute_news.py     # embeddings, neighbors, layouts and groups
 python training/build_lessons.py    # the page
+python training/news_map.py         # the map of all the headlines
 ```
 
 Run `compute_news.py` again if the word map in the root `data.json` changes, because lesson 1 uses it.
@@ -61,4 +65,4 @@ pytest training/tests
 ```
 
 The notebooks are only run when the model's packages are installed, so CI skips them. A test fails if
-the saved lesson data no longer matches the headlines or the word map.
+the saved lesson data or news map no longer matches the headlines or the word map.

@@ -20,6 +20,7 @@ It needs internet access, because three.js loads from a CDN.
 
 [Five short lessons](https://mmorrisj.github.io/VizEmbedding/lessons/) teach embeddings on a 3D map of
 2,000 real news headlines. Each has a Python notebook; see [`training/`](training/README.md).
+You can also [explore all the headlines](https://mmorrisj.github.io/VizEmbedding/news/) on a map like this one.
 
 ## Change the words
 
