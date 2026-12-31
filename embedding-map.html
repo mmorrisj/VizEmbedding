@@ -196,21 +196,33 @@ async function fetchDataset(manifestUrl, fetchFile = fetch) {
 const MAX_LABEL = 40; // characters of an ordinary label
 const MIN_SHORTENED = 12; // a name cut shorter than this says too little to show
 
-const shorten = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`);
+const measure = (text, widthOf) => {
+  let total = 0;
+  for (let i = 0; i < text.length; i++) total += widthOf(text[i]);
+  return total;
+};
+
+/** `text`, cut to at most `limit` characters and `room` px, with an ellipsis if anything is missing. */
+function shorten(text, room, limit, widthOf) {
+  if (text.length <= limit && measure(text, widthOf) <= room) return text;
+  let width = widthOf('…');
+  let length = 0;
+  while (length < Math.min(text.length, limit - 1) && (width += widthOf(text[length])) <= room) length++;
+  return `${text.slice(0, length).trimEnd()}…`;
+}
 
 /**
  * The text and left edge of a label that starts at `x`, or null if there is no room for it.
- * `left` and `right` bound the free part of the screen in px. A label to `keep` stays as whole as
- * the screen allows, and moves left if it has to.
+ * `widthOf` gives a letter's width, and `left` and `right` bound the free part of the screen, in px.
+ * A label to `keep` stays as whole as the screen allows, and moves left if it has to.
  */
-function fitLabel(text, x, charWidth, left, right, keep) {
+function fitLabel(text, x, widthOf, left, right, keep) {
   if (keep) {
-    const kept = shorten(text, Math.floor((right - left) / charWidth));
-    return { text: kept, x: Math.min(x, right - kept.length * charWidth) };
+    const kept = shorten(text, right - left, Infinity, widthOf);
+    return { text: kept, x: Math.min(x, right - measure(kept, widthOf)) };
   }
-  const length = Math.min(MAX_LABEL, Math.floor((right - x) / charWidth));
-  if (text.length > length && length < MIN_SHORTENED) return null;
-  return { text: shorten(text, length), x };
+  const short = shorten(text, right - x, MAX_LABEL, widthOf);
+  return short !== text && short.length < MIN_SHORTENED ? null : { text: short, x };
 }
 // ---- end of labels.js
 // ---- inlined from link.js
@@ -989,6 +1001,20 @@ const LABEL_STYLES = {
 };
 const LABEL_MARGIN = 8; // px kept free at the screen's edge
 const labelLayer = $('#labels');
+/** A function giving the width in px of a letter in one kind of label. System fonts differ a lot. */
+function letterWidths(kind) {
+  const sample = labelLayer.appendChild(document.createElement('span'));
+  sample.className = kind;
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = getComputedStyle(sample).font;
+  sample.remove();
+  const widths = new Map();
+  return (letter) => {
+    if (!widths.has(letter)) widths.set(letter, pen.measureText(letter).width);
+    return widths.get(letter);
+  };
+}
+const letterWidth = { s: letterWidths('s'), w: letterWidths('w') };
 const labelPool = []; // spans, reused between frames
 const placedRects = []; // [left, top, right, bottom] of labels placed this frame
 const labelOrder = new Uint32Array(COUNT); // scratch: candidate word indices, sorted by distance
@@ -1025,12 +1051,11 @@ function placeWordLabel(i, kind, force = false) {
   const radius = Math.min(45, Math.max(2.5, sizes[i] * height / (4 * HALF_FOV_TAN) / distance));
   const x = screen[i * 3] + 5 + radius;
   if (x > width) return;
-  const { charWidth, height: labelHeight } = LABEL_STYLES[kind];
   const left = width <= NARROW_SCREEN ? LABEL_MARGIN : panelRect.right + LABEL_MARGIN;
-  const label = fitLabel(data.words[i], x, charWidth, left, width - LABEL_MARGIN, force);
+  const label = fitLabel(data.words[i], x, letterWidth[kind], left, width - LABEL_MARGIN, force);
   if (!label) return;
   // A label that had to move left would cover its point, so it goes just below.
-  const y = screen[i * 3 + 1] + (label.x < x ? radius + labelHeight / 2 + 2 : 0);
+  const y = screen[i * 3 + 1] + (label.x < x ? radius + LABEL_STYLES[kind].height / 2 + 2 : 0);
   placeLabel(label.text, kind, label.x, y, force);
 }
 

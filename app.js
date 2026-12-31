@@ -576,6 +576,20 @@ const LABEL_STYLES = {
 };
 const LABEL_MARGIN = 8; // px kept free at the screen's edge
 const labelLayer = $('#labels');
+/** A function giving the width in px of a letter in one kind of label. System fonts differ a lot. */
+function letterWidths(kind) {
+  const sample = labelLayer.appendChild(document.createElement('span'));
+  sample.className = kind;
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = getComputedStyle(sample).font;
+  sample.remove();
+  const widths = new Map();
+  return (letter) => {
+    if (!widths.has(letter)) widths.set(letter, pen.measureText(letter).width);
+    return widths.get(letter);
+  };
+}
+const letterWidth = { s: letterWidths('s'), w: letterWidths('w') };
 const labelPool = []; // spans, reused between frames
 const placedRects = []; // [left, top, right, bottom] of labels placed this frame
 const labelOrder = new Uint32Array(COUNT); // scratch: candidate word indices, sorted by distance
@@ -612,12 +626,11 @@ function placeWordLabel(i, kind, force = false) {
   const radius = Math.min(45, Math.max(2.5, sizes[i] * height / (4 * HALF_FOV_TAN) / distance));
   const x = screen[i * 3] + 5 + radius;
   if (x > width) return;
-  const { charWidth, height: labelHeight } = LABEL_STYLES[kind];
   const left = width <= NARROW_SCREEN ? LABEL_MARGIN : panelRect.right + LABEL_MARGIN;
-  const label = fitLabel(data.words[i], x, charWidth, left, width - LABEL_MARGIN, force);
+  const label = fitLabel(data.words[i], x, letterWidth[kind], left, width - LABEL_MARGIN, force);
   if (!label) return;
   // A label that had to move left would cover its point, so it goes just below.
-  const y = screen[i * 3 + 1] + (label.x < x ? radius + labelHeight / 2 + 2 : 0);
+  const y = screen[i * 3 + 1] + (label.x < x ? radius + LABEL_STYLES[kind].height / 2 + 2 : 0);
   placeLabel(label.text, kind, label.x, y, force);
 }
 
