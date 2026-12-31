@@ -48,7 +48,7 @@ jobs:
     name: Build site
     needs: [python, javascript]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pages: read
@@ -64,6 +64,14 @@ jobs:
           python build.py --split --out _site
           python training/build_lessons.py --out _site/lessons/index.html
           python build.py --split --data training/data/news_map.json --page training/news_page.json --out _site/news
+      # These are the files that get deployed. The pages load three.js from its CDN here too.
+      - name: Open the site in a browser
+        run: |
+          pip install -r browser_tests/requirements.txt
+          playwright install --with-deps --only-shell chromium
+          pytest browser_tests
+        env:
+          SITE: _site
       # Deploying fails if Pages is off or set to deploy from a branch, so check first and skip
       # the deploy with a notice instead of turning main red.
       - name: Check whether GitHub Pages is set up for Actions

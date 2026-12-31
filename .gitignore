@@ -3,6 +3,7 @@ __pycache__/
 .claude/
 .pytest_cache/
 dist/
+_site/
 training/.cache/
 training/lessons.html
 .ipynb_checkpoints/

@@ -249,6 +249,7 @@ Two things to know first:
 | `build.py` | Builds the page: one self-contained `embedding-map.html`, or with `--split` a `dist/` folder |
 | `embedding-map.html` | The built page (generated, don't edit directly) |
 | `training/` | The training module: lessons, notebooks and their tests |
+| `browser_tests/` | Opens the built site in a real browser |
 | `tests/` | Unit tests for `embed.py` and `build.py` (pytest), and `picking.js`, `labels.js`, `link.js`, `search.js`, `meaning.js`, `view.js` and `dataset.js` (Node) |
 
 ## Tests
@@ -270,8 +271,20 @@ npm test
 The Python tests use synthetic vectors, so they don't download the model. One of them fails if
 `embedding-map.html` is out of date; run `python build.py` to fix it.
 
-GitHub Actions runs both suites on every pull request and on pushes to `main`
-(`.github/workflows/ci.yml`), and builds the split site.
+Browser check of the whole site, which needs internet access: it opens both maps and the lessons at
+desktop and phone sizes, searches, and fails on page errors or labels that run off the screen.
+
+```
+pip install -r browser_tests/requirements.txt
+playwright install chromium
+python build.py --split --out _site
+python training/build_lessons.py --out _site/lessons/index.html
+python build.py --split --data training/data/news_map.json --page training/news_page.json --out _site/news
+pytest browser_tests
+```
+
+GitHub Actions runs all of these on every pull request and on pushes to `main`
+(`.github/workflows/ci.yml`). The site is only deployed if they pass.
 
 ## Reading the map
 
