@@ -37,14 +37,15 @@ button:hover{background:#333}:focus-visible{outline:2px solid #6aabf1;outline-of
 .long .nb{grid-template-columns:minmax(0,1fr) 36px 30px}.long .nb,.long #matches button{font-size:12px;line-height:1.35}
 .long .nb span,.long #matches span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
 details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;color:var(--dim)}
+.more{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:12px;font-size:12px}.more a{color:#6aabf1}
 details h3{font-size:12px;margin:10px 0 2px}details button{padding:1px 5px;font-size:12px}
 #hint{position:fixed;right:16px;bottom:14px;color:var(--dim);font-size:12px;pointer-events:none}
 @media(max-width:640px){#panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:42%;display:flex;flex-direction:column}#panel>*{flex:none}
 /* The panel is short here, so the description goes last, leaving room for search results. */
-#sub{order:1;margin-top:12px;font-size:12px}#hint{display:none}}
+#sub,.more{order:1;margin-top:12px;font-size:12px}#hint{display:none}}
 /* Fingers need bigger targets. Phones zoom in on inputs with text under 16px. */
 @media(pointer:coarse){#q{font-size:16px}#matches button,.nb,#legend button,#sel .top button,details button,summary,#meaning-option{min-height:32px}
-details button{min-width:32px}#meaning{width:18px;height:18px}#meaning-option{margin-bottom:6px}summary{padding:6px 0}#hint{display:none}}
+details button{min-width:32px}.more a{padding:7px 0}#meaning{width:18px;height:18px}#meaning-option{margin-bottom:6px}summary{padding:6px 0}#hint{display:none}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head><body>
@@ -56,7 +57,7 @@ details button{min-width:32px}#meaning{width:18px;height:18px}#meaning-option{ma
 <div class="seg"><button data-l="tsne" aria-pressed="true">Neighborhoods</button><button data-l="pca" aria-pressed="false">Raw projection</button></div>
 <p class="note" id="lnote"></p>
 <div id="legend"></div><div id="sel" hidden></div>
-<details><summary>All {{items}} as a list</summary><div id="all"></div></details>
+<details><summary>All {{items}} as a list</summary><div id="all"></div></details>{{links}}
 </aside>
 <div id="hint">Drag to rotate · scroll to zoom · click a point</div>
 <script>const PAGE=/*PAGE*/;const EMBEDDING_DATA=/*DATA*/;</script>

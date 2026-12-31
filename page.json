@@ -2,5 +2,9 @@
   "title": "Word embedding map",
   "item": "word",
   "items": "words",
-  "example": "python"
+  "example": "python",
+  "links": {
+    "News headline map": "https://mmorrisj.github.io/VizEmbedding/news/",
+    "Lessons": "https://mmorrisj.github.io/VizEmbedding/lessons/"
+  }
 }

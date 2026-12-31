@@ -180,6 +180,8 @@ Edit `page.json`, then run `python build.py`. There is no need to run `embed.py`
 - `item` and `items` are the singular and plural name for a point. `items` defaults to `item` + "s".
 - `example` is the hint in the search box. Leave it out for none.
 - `description` replaces the sentence after "278 words placed by meaning."
+- `links` lists other pages at the end of the panel, such as `{"Help": "https://example.org/help"}`.
+  This repository's `page.json` links to its own site, so change or remove that for your map.
 
 ## Keep your map out of this repository
 
@@ -192,7 +194,7 @@ python embed.py --embeddings items.parquet --out ~/maps/tickets.json
 python build.py --data ~/maps/tickets.json --page ~/maps/tickets-page.json --out ~/maps/tickets.html
 ```
 
-`--page` takes a file like `page.json` above. Without it, the page keeps the wording in `page.json`.
+`--page` takes a file like `page.json` above. Without it, the page keeps the wording and links in `page.json`.
 Without `--split`, both options need `--out`, so they can't replace the committed page by accident.
 
 ## Larger maps: the split build
