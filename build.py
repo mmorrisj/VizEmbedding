@@ -30,6 +30,7 @@ PAGE_DEFAULTS = {
     "items": None,  # plural; defaults to item + "s"
     "example": "",  # shown as a hint in the search box
     "description": "",  # empty: the page says where position and color come from
+    "links": {},  # other pages to list at the end of the panel, as {text: address}
 }
 DATA_FILES = {
     "words": "words.json",
@@ -73,12 +74,19 @@ def bundle(entry: Path) -> str:
     return bundled
 
 
-def load_page(path: Path) -> dict[str, str]:
+def load_page(path: Path) -> dict:
     """Read the page's wording, filling in defaults. A missing file means all defaults."""
     settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(settings, dict) or set(settings) - set(PAGE_DEFAULTS):
         raise ValueError(f"{path}: expected an object with only these keys: {', '.join(PAGE_DEFAULTS)}")
+    links = settings.get("links", {})
+    if not isinstance(links, dict) or not all(
+            text.strip() and isinstance(url, str) and url.startswith(("https://", "http://"))
+            for text, url in links.items()):
+        raise ValueError(f"{path}: links must be an object of link text to addresses starting with https:// or http://")
     for key, value in settings.items():
+        if key == "links":
+            continue
         if not isinstance(value, str) or (key in ("title", "item", "items") and not value.strip()):
             raise ValueError(f"{path}: {key} must be a string, and title, item and items cannot be empty")
     page = {**PAGE_DEFAULTS, **settings}
@@ -86,7 +94,7 @@ def load_page(path: Path) -> dict[str, str]:
     return page
 
 
-def render(template: str, app: str, data: str, page: dict[str, str]) -> str:
+def render(template: str, app: str, data: str, page: dict) -> str:
     """Fill the template: /*APP*/, /*DATA*/ and /*PAGE*/ in scripts, {{name}} wording in the HTML."""
     for name in ("APP", "DATA", "PAGE"):
         if template.count(f"/*{name}*/") != 1:
@@ -97,7 +105,9 @@ def render(template: str, app: str, data: str, page: dict[str, str]) -> str:
     script_json = lambda text: text.strip().replace("</", "<\\/")
     parts = {"APP": app.strip(), "DATA": script_json(data), "PAGE": script_json(json.dumps(page, ensure_ascii=False))}
     search = f"Search {page['items']}" + (f", e.g. {page['example']}" if page["example"] else "")
-    wording = {name: html.escape(text) for name, text in {**page, "search": search}.items()}
+    wording = {name: html.escape(text) for name, text in {**page, "search": search}.items() if name != "links"}
+    links = "".join(f'<a href="{html.escape(url)}">{html.escape(text)}</a>' for text, url in page["links"].items())
+    wording["links"] = f'<nav class="more" aria-label="More pages">{links}</nav>' if links else ""
     return re.sub(r"/\*(APP|DATA|PAGE)\*/|\{\{(\w+)\}\}",
                   lambda m: parts[m.group(1)] if m.group(1) else wording[m.group(2)], template)
 

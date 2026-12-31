@@ -7,7 +7,7 @@ import pytest
 import build
 import embed
 
-PAGE = {"title": "T", "item": "word", "items": "words", "example": "", "description": "D."}
+PAGE = {"title": "T", "item": "word", "items": "words", "example": "", "description": "D.", "links": {}}
 TEMPLATE = "<script>const PAGE=/*PAGE*/;</script><script>const EMBEDDING_DATA=/*DATA*/;</script><script type=module>/*APP*/</script>"
 
 
@@ -239,3 +239,31 @@ def test_page_and_scripts_agree_on_the_map_and_panel_sizes():
     assert f"MAP_RADIUS = {embed.LAYOUT_RADIUS};" in app
     share = float(re.search(r"PANEL_SHARE = ([\d.]+);", app)[1])
     assert f"max-height:{share:.0%}" in template
+
+
+def test_page_links_are_shown_escaped():
+    page = {**build.PAGE_DEFAULTS, "items": "items", "links": {"News & <more>": "https://example.org/?a=1&b=2"}}
+    out = build.render("{{links}}" + TEMPLATE, "run();", "{}", page)
+    assert '<a href="https://example.org/?a=1&amp;b=2">News &amp; &lt;more&gt;</a>' in out
+
+
+def test_a_page_without_links_has_no_link_list():
+    assert "<nav" not in build.render("{{links}}" + TEMPLATE, "run();", "{}", {**build.PAGE_DEFAULTS, "items": "items"})
+
+
+@pytest.mark.parametrize("links", [
+    ["https://example.org"], {"Bad": "javascript:alert(1)"}, {"Bad": "news/"}, {"Bad": 1}, {" ": "https://example.org"},
+])
+def test_load_page_rejects_bad_links(tmp_path, links):
+    path = tmp_path / "page.json"
+    path.write_text(json.dumps({"links": links}), encoding="utf-8")
+    with pytest.raises(ValueError, match="links"):
+        build.load_page(path)
+
+
+@pytest.mark.parametrize("name, others", [
+    ("page.json", ("news/", "lessons/")), ("training/news_page.json", ("", "lessons/")),
+])
+def test_site_maps_link_to_the_other_pages(name, others):
+    links = build.load_page(build.ROOT / name)["links"]
+    assert sorted(links.values()) == sorted(f"https://mmorrisj.github.io/VizEmbedding/{other}" for other in others)
