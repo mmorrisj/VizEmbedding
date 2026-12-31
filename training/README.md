@@ -16,8 +16,11 @@ Each lesson on the 3D page has a notebook in which you build what the page shows
 Open <https://mmorrisj.github.io/VizEmbedding/lessons/>. It needs no setup.
 
 The notebooks need Python 3.12 or newer (check with `python --version`), Git and about 2 GB of disk
-space. First get the code and create a virtual environment, which keeps these packages apart from
-your other projects:
+space, or about 7 GB on Linux, where PyTorch installs GPU libraries by default. On Mac and Linux, use
+`python3` instead of `python` until the environment is active.
+
+First get the code and create a virtual environment, which keeps these packages apart from your
+other projects:
 
 ```
 git clone https://github.com/mmorrisj/VizEmbedding.git
@@ -40,12 +43,14 @@ pip install -r training/requirements.txt
 jupyter lab training/notebooks
 ```
 
-You can ignore these warnings when a notebook loads the model:
+You can ignore these messages:
 
 - "You are sending unauthenticated requests to the HF Hub": the model is public, so you don't need
   an account or a token.
 - On Windows, a first-run message about symlinks and Developer Mode: the download still works, but
   may use more disk space.
+- "Fail to get yarn configuration" and a long error when Jupyter starts, if you have Node.js: Jupyter
+  still works.
 
 To look around freely, open the map of all the headlines at
 <https://mmorrisj.github.io/VizEmbedding/news/>. It can be searched by text or by meaning.

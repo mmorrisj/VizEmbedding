@@ -6,4 +6,3 @@ dist/
 training/.cache/
 training/lessons.html
 .ipynb_checkpoints/
-.venv/
